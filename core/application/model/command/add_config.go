@@ -17,6 +17,7 @@ type AddConfig struct {
 	IsDefault                 bool
 	ContextWindowTokens       int
 	MaxOutputTokens           int
+	Capabilities              domainmodel.ModelCapabilities
 	DefaultGenerationSettings generation.Settings
 }
 
@@ -33,6 +34,7 @@ type UpdateConfig struct {
 	ModelName                 string
 	ContextWindowTokens       *int
 	MaxOutputTokens           *int
+	Capabilities              *domainmodel.ModelCapabilities
 	DefaultGenerationSettings generation.Settings
 }
 

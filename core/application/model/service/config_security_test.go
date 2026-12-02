@@ -62,6 +62,7 @@ func TestModelMetadataIsValidatedAndPreservedOnUpdate(t *testing.T) {
 	service := ConfigService{Repository: repo, Registry: registry, Factory: &fakeModelFactory{model: fakeChatModel{}}}
 	result, err := service.AddConfig(context.Background(), modelcommand.AddConfig{
 		ID: "demo", BaseURL: "https://example.test", APIKey: "fixture", ContextWindowTokens: 16000, MaxOutputTokens: 4000,
+		Capabilities: domainmodel.ModelCapabilities{InputTypes: []domainmodel.InputCapability{domainmodel.InputCapabilityText, domainmodel.InputCapabilityImage, domainmodel.InputCapabilityVideo}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,12 +70,18 @@ func TestModelMetadataIsValidatedAndPreservedOnUpdate(t *testing.T) {
 	if result.Config.ContextWindowTokens != 16000 || registry.infos["demo"].MaxOutputTokens != 4000 || registry.infos["demo"].ContextWindowTokens != 16000 {
 		t.Fatal("declared model metadata did not reach registry")
 	}
+	if !registry.infos["demo"].Capabilities.SupportsInput(domainmodel.InputCapabilityVideo) {
+		t.Fatal("declared input capability did not reach registry")
+	}
 	updated, err := service.UpdateConfig(context.Background(), modelcommand.UpdateConfig{ID: "demo", BaseURL: "https://example.test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if updated.Config.ContextWindowTokens != 16000 || updated.Config.MaxOutputTokens != 4000 {
 		t.Fatal("omitted token metadata was not preserved")
+	}
+	if !updated.Config.Capabilities.SupportsInput(domainmodel.InputCapabilityVideo) {
+		t.Fatal("omitted capability metadata was not preserved")
 	}
 	zero := 0
 	cleared, err := service.UpdateConfig(context.Background(), modelcommand.UpdateConfig{ID: "demo", BaseURL: "https://example.test", ContextWindowTokens: &zero, MaxOutputTokens: &zero})

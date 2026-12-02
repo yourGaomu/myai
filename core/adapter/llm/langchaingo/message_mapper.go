@@ -14,6 +14,17 @@ import (
 // ToLLMRequest adds request-only image parts to their user messages. Models
 // should call this only when their adapter speaks Chat Completions image_url.
 func ToLLMRequest(request modelport.GenerateRequest) ([]llms.MessageContent, error) {
+	return ToLLMRequestWithImageFormat(request, ImageInputFormatURL)
+}
+
+type ImageInputFormat uint8
+
+const (
+	ImageInputFormatURL ImageInputFormat = iota
+	ImageInputFormatBinary
+)
+
+func ToLLMRequestWithImageFormat(request modelport.GenerateRequest, format ImageInputFormat) ([]llms.MessageContent, error) {
 	messages := ToLLMS(request.Messages)
 	if len(request.Images) > modelport.MaxInputImages {
 		return nil, errors.New("model request exceeds the image count limit")
@@ -31,8 +42,12 @@ func ToLLMRequest(request modelport.GenerateRequest) ([]llms.MessageContent, err
 			return nil, errors.New("model request images must be JPEG or PNG")
 		}
 		total += len(data)
-		url := "data:" + image.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(data)
 		message := &messages[image.MessageIndex]
+		if format == ImageInputFormatBinary {
+			message.Parts = append(message.Parts, llms.BinaryContent{MIMEType: image.MIMEType, Data: data})
+			continue
+		}
+		url := "data:" + image.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(data)
 		message.Parts = append(message.Parts, llms.ImageURLPart(url))
 	}
 	return messages, nil

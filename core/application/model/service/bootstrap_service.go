@@ -48,6 +48,7 @@ func (s BootstrapService) Bootstrap(ctx context.Context, command modelcommand.Bo
 	//进行获取到的所有模型进行校验，才能进入到模型配置里面去
 	for _, config := range configs {
 		config = normalizeModelConfig(config)
+		config.Capabilities = domainmodel.NormalizeCapabilities(config.Capabilities, config.Protocol)
 		modelID := config.ID
 		if err := generation.Validate(config.DefaultGenerationSettings); err != nil {
 			return modelresult.Bootstrap{}, fmt.Errorf("invalid generation settings for model %s: %w", modelID, err)
@@ -60,12 +61,13 @@ func (s BootstrapService) Bootstrap(ctx context.Context, command modelcommand.Bo
 		var model modelport.ChatModelPort
 		if config.Enabled {
 			model, err = s.Factory.CreateModel(modelport.CreationConfig{
-				Provider:  config.Provider,
-				Protocol:  config.Protocol,
-				AuthType:  config.AuthType,
-				APIKey:    config.APIKey,
-				BaseURL:   config.BaseURL,
-				ModelName: modelName,
+				Provider:     config.Provider,
+				Protocol:     config.Protocol,
+				AuthType:     config.AuthType,
+				APIKey:       config.APIKey,
+				BaseURL:      config.BaseURL,
+				ModelName:    modelName,
+				Capabilities: config.Capabilities,
 			})
 			if err != nil {
 				return modelresult.Bootstrap{}, fmt.Errorf("create model %s failed: %w", modelID, err)
@@ -85,6 +87,7 @@ func (s BootstrapService) Bootstrap(ctx context.Context, command modelcommand.Bo
 			IsDefault:                 config.IsDefault || modelID == defaultModelID,
 			ContextWindowTokens:       config.ContextWindowTokens,
 			MaxOutputTokens:           config.MaxOutputTokens,
+			Capabilities:              domainmodel.NormalizeCapabilities(config.Capabilities, config.Protocol),
 			DefaultGenerationSettings: generation.Clone(config.DefaultGenerationSettings),
 		})
 	}

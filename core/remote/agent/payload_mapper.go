@@ -7,6 +7,7 @@ import (
 	sessionresult "myai/core/application/session/result"
 	compaction "myai/core/domain/compaction"
 	"myai/core/domain/generation"
+	domainmodel "myai/core/domain/model"
 	"myai/core/llm"
 	agentplan "myai/core/plan"
 	"myai/core/remote/protocol"
@@ -306,9 +307,32 @@ func modelSummaries(models []llm.ModelInfo) []protocol.ModelSummary {
 			ContextWindowTokens: model.ContextWindowTokens,
 			MaxOutputTokens:     model.MaxOutputTokens,
 			Defaults:            generationSettingsPayload(model.DefaultGenerationSettings),
+			Capabilities:        modelCapabilitiesPayload(model.Capabilities),
 		})
 	}
 	return summaries
+}
+
+func modelCapabilitiesPayload(capabilities domainmodel.ModelCapabilities) protocol.ModelCapabilities {
+	return protocol.ModelCapabilities{
+		InputTypes:                 inputCapabilityStrings(capabilities.InputTypes),
+		StructuredOutput:           capabilities.StructuredOutput,
+		NativeWebSearch:            capabilities.NativeWebSearch,
+		ConversationSystemMessages: capabilities.ConversationSystemMessages,
+		ReasoningLevels:            append([]string(nil), capabilities.ReasoningLevels...),
+		ReasoningParameterMapping:  capabilities.ReasoningParameterMapping,
+	}
+}
+
+func inputCapabilityStrings(values []domainmodel.InputCapability) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		result = append(result, string(value))
+	}
+	return result
 }
 
 func skillSummaries(root string, skills []skill.Skill) []protocol.SkillSummary {

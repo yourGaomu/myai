@@ -314,6 +314,7 @@ func (a *Agent) handleModelConfigAdd(ctx context.Context, conn *websocket.Conn, 
 			TopP:            payload.Defaults.TopP,
 			MaxOutputTokens: payload.Defaults.MaxOutputTokens,
 		},
+		Capabilities: modelCapabilitiesFromPayload(payload.Capabilities),
 	}); err != nil {
 		return err
 	}
@@ -357,6 +358,7 @@ func (a *Agent) handleModelConfigTest(ctx context.Context, conn *websocket.Conn,
 			TopP:            payload.Defaults.TopP,
 			MaxOutputTokens: payload.Defaults.MaxOutputTokens,
 		},
+		Capabilities: modelCapabilitiesFromPayload(payload.Capabilities),
 	})
 	if err != nil {
 		return err
@@ -381,6 +383,7 @@ func (a *Agent) handleModelConfigUpdate(ctx context.Context, conn *websocket.Con
 		Protocol: domainmodel.Protocol(payload.Protocol), AuthType: domainmodel.AuthType(payload.AuthType),
 		BaseURL: payload.BaseURL, APIKey: payload.APIKey, ModelName: payload.ModelName,
 		ContextWindowTokens: payload.ContextWindowTokens, MaxOutputTokens: payload.MaxOutputTokens,
+		Capabilities:              modelCapabilitiesPointerFromPayload(payload.Capabilities),
 		DefaultGenerationSettings: generation.Settings{Temperature: payload.Defaults.Temperature, TopP: payload.Defaults.TopP, MaxOutputTokens: payload.Defaults.MaxOutputTokens},
 	}); err != nil {
 		return err
@@ -446,6 +449,32 @@ func enabledLabel(enabled bool) string {
 		return "enabled"
 	}
 	return "disabled"
+}
+
+func modelCapabilitiesFromPayload(payload *protocol.ModelCapabilities) domainmodel.ModelCapabilities {
+	if payload == nil {
+		return domainmodel.ModelCapabilities{}
+	}
+	inputs := make([]domainmodel.InputCapability, 0, len(payload.InputTypes))
+	for _, input := range payload.InputTypes {
+		inputs = append(inputs, domainmodel.InputCapability(input))
+	}
+	return domainmodel.ModelCapabilities{
+		InputTypes:                 inputs,
+		StructuredOutput:           payload.StructuredOutput,
+		NativeWebSearch:            payload.NativeWebSearch,
+		ConversationSystemMessages: payload.ConversationSystemMessages,
+		ReasoningLevels:            append([]string(nil), payload.ReasoningLevels...),
+		ReasoningParameterMapping:  payload.ReasoningParameterMapping,
+	}
+}
+
+func modelCapabilitiesPointerFromPayload(payload *protocol.ModelCapabilities) *domainmodel.ModelCapabilities {
+	if payload == nil {
+		return nil
+	}
+	capabilities := modelCapabilitiesFromPayload(payload)
+	return &capabilities
 }
 
 func (a *Agent) skillListPayload(ctx context.Context, reloaded bool) (protocol.SkillListResultPayload, error) {

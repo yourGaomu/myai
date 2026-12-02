@@ -291,42 +291,78 @@ func AssetRecordFromDocument(document po.AssetDocument) repository.AssetRecord {
 
 func ModelConfigDocumentFromDomain(config domainmodel.Config) po.ModelConfigDocument {
 	return po.ModelConfigDocument{
-		ID:                        config.ID,
-		Name:                      config.Name,
-		Provider:                  config.Provider,
-		Protocol:                  string(config.Protocol),
-		AuthType:                  string(config.AuthType),
-		BaseURL:                   config.BaseURL,
-		APIKey:                    config.APIKey,
-		ModelName:                 config.ModelName,
-		Enabled:                   config.Enabled,
-		IsDefault:                 config.IsDefault,
-		ContextWindowTokens:       config.ContextWindowTokens,
-		MaxOutputTokens:           config.MaxOutputTokens,
-		DefaultGenerationSettings: GenerationSettingsDocumentFromDomain(config.DefaultGenerationSettings),
-		CreatedAt:                 config.CreatedAt,
-		UpdatedAt:                 config.UpdatedAt,
+		ID:                         config.ID,
+		Name:                       config.Name,
+		Provider:                   config.Provider,
+		Protocol:                   string(config.Protocol),
+		AuthType:                   string(config.AuthType),
+		BaseURL:                    config.BaseURL,
+		APIKey:                     config.APIKey,
+		ModelName:                  config.ModelName,
+		Enabled:                    config.Enabled,
+		IsDefault:                  config.IsDefault,
+		ContextWindowTokens:        config.ContextWindowTokens,
+		MaxOutputTokens:            config.MaxOutputTokens,
+		InputTypes:                 inputCapabilityStrings(config.Capabilities.InputTypes),
+		StructuredOutput:           config.Capabilities.StructuredOutput,
+		NativeWebSearch:            config.Capabilities.NativeWebSearch,
+		ConversationSystemMessages: config.Capabilities.ConversationSystemMessages,
+		ReasoningLevels:            append([]string(nil), config.Capabilities.ReasoningLevels...),
+		ReasoningParameterMapping:  config.Capabilities.ReasoningParameterMapping,
+		DefaultGenerationSettings:  GenerationSettingsDocumentFromDomain(config.DefaultGenerationSettings),
+		CreatedAt:                  config.CreatedAt,
+		UpdatedAt:                  config.UpdatedAt,
 	}
 }
 
 func ModelConfigDomainFromDocument(document po.ModelConfigDocument) domainmodel.Config {
 	return domainmodel.Config{
-		ID:                        document.ID,
-		Name:                      document.Name,
-		Provider:                  document.Provider,
-		Protocol:                  domainmodel.Protocol(document.Protocol),
-		AuthType:                  domainmodel.AuthType(document.AuthType),
-		BaseURL:                   document.BaseURL,
-		APIKey:                    document.APIKey,
-		ModelName:                 document.ModelName,
-		Enabled:                   document.Enabled,
-		IsDefault:                 document.IsDefault,
-		ContextWindowTokens:       document.ContextWindowTokens,
-		MaxOutputTokens:           document.MaxOutputTokens,
+		ID:                  document.ID,
+		Name:                document.Name,
+		Provider:            document.Provider,
+		Protocol:            domainmodel.Protocol(document.Protocol),
+		AuthType:            domainmodel.AuthType(document.AuthType),
+		BaseURL:             document.BaseURL,
+		APIKey:              document.APIKey,
+		ModelName:           document.ModelName,
+		Enabled:             document.Enabled,
+		IsDefault:           document.IsDefault,
+		ContextWindowTokens: document.ContextWindowTokens,
+		MaxOutputTokens:     document.MaxOutputTokens,
+		Capabilities: domainmodel.ModelCapabilities{
+			InputTypes:                 inputCapabilitiesFromStrings(document.InputTypes),
+			StructuredOutput:           document.StructuredOutput,
+			NativeWebSearch:            document.NativeWebSearch,
+			ConversationSystemMessages: document.ConversationSystemMessages,
+			ReasoningLevels:            append([]string(nil), document.ReasoningLevels...),
+			ReasoningParameterMapping:  document.ReasoningParameterMapping,
+		},
 		DefaultGenerationSettings: GenerationSettingsDomainFromDocument(document.DefaultGenerationSettings),
 		CreatedAt:                 document.CreatedAt,
 		UpdatedAt:                 document.UpdatedAt,
 	}
+}
+
+func inputCapabilityStrings(values []domainmodel.InputCapability) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		result = append(result, string(value))
+	}
+	return result
+}
+
+func inputCapabilitiesFromStrings(values []string) []domainmodel.InputCapability {
+	if len(values) == 0 {
+		return nil
+	}
+	result := make([]domainmodel.InputCapability, 0, len(values))
+	for _, value := range values {
+		result = append(result, domainmodel.InputCapability(value))
+	}
+	return result
 }
 
 func GenerationSettingsDocumentFromDomain(settings generation.Settings) *po.GenerationSettingsDocument {

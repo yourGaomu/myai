@@ -1,7 +1,7 @@
 import { Alert, Platform } from "react-native";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import type { GenerationSettings, ModelSummary, RelayMessage, SessionSummary, TokenUsage } from "../protocol";
+import type { GenerationSettings, ModelCapabilities, ModelSummary, RelayMessage, SessionSummary, TokenUsage } from "../protocol";
 import type { PendingAction, RelayScope } from "../types/app";
 import { newRequestID } from "../utils/ids";
 import { createModelDeleteTracker, type ModelDeleteFeedback } from "../utils/modelDelete";
@@ -19,6 +19,7 @@ export type ModelConfigDraft = {
   api_key: string;
   model_name: string;
   defaults: GenerationSettings;
+  capabilities: ModelCapabilities;
 };
 
 type NavigationIntent = {

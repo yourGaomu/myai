@@ -961,6 +961,17 @@ export type SessionContextQueryResultPayload = {
   context?: ContextInfo;
 };
 
+export type ModelInputType = "text" | "image" | "video" | "pdf";
+
+export type ModelCapabilities = {
+  input_types?: ModelInputType[];
+  structured_output?: boolean;
+  native_web_search?: boolean;
+  conversation_system_messages?: boolean;
+  reasoning_levels?: string[];
+  reasoning_parameter_mapping?: string;
+};
+
 export type ModelSummary = {
   context_window_tokens?: number;
   max_output_tokens?: number;
@@ -975,6 +986,7 @@ export type ModelSummary = {
   enabled?: boolean;
   is_default?: boolean;
   defaults?: GenerationSettings;
+  capabilities?: ModelCapabilities;
 };
 
 export type ModelListResultPayload = {
@@ -1006,6 +1018,7 @@ export type ModelConfigAddPayload = {
   model_name?: string;
   is_default?: boolean;
   defaults?: GenerationSettings;
+  capabilities?: ModelCapabilities;
 };
 
 export type ModelConfigAddResultPayload = {

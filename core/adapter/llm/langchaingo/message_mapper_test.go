@@ -1,12 +1,16 @@
 package langchaingo
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"testing"
 
 	"github.com/tmc/langchaingo/llms"
 
 	domainmessage "myai/core/domain/message"
+	modelport "myai/core/port/model"
 )
 
 func TestMessageMapperPreservesToolParts(t *testing.T) {
@@ -50,5 +54,28 @@ func TestMessageMapperPreservesToolParts(t *testing.T) {
 	}
 	if result.ToolCallID != "call-1" || result.Name != "read_file" || output["content"] != "package main" || output["status"] != "success" {
 		t.Fatalf("unexpected tool result: %#v", result)
+	}
+}
+
+func TestMessageMapperUsesBinaryImageFormat(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	request := modelport.GenerateRequest{
+		Messages: []domainmessage.Message{domainmessage.Text(domainmessage.RoleUser, "look")},
+		Images:   []modelport.InputImage{modelport.NewInputImage("image/png", encoded.Bytes())},
+	}
+	request.Images[0].MessageIndex = 0
+	mapped, err := ToLLMRequestWithImageFormat(request, ImageInputFormatBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mapped) != 1 || len(mapped[0].Parts) != 2 {
+		t.Fatalf("unexpected mapped message: %#v", mapped)
+	}
+	image, ok := mapped[0].Parts[1].(llms.BinaryContent)
+	if !ok || image.MIMEType != "image/png" || !bytes.Equal(image.Data, encoded.Bytes()) {
+		t.Fatalf("unexpected binary image: %#v", mapped[0].Parts[1])
 	}
 }

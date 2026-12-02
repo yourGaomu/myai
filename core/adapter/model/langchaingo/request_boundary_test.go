@@ -175,18 +175,67 @@ func TestChatCompletionsImageRejectionIsExplicitWithoutProviderEcho(t *testing.T
 	}
 }
 
-func TestUnmappedImageProtocolRejectsRequestBeforeHTTP(t *testing.T) {
+func TestExplicitTextOnlyProfileRejectsImageBeforeHTTP(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
 	defer server.Close()
-	model, err := (AnthropicMessagesAdapter{}).CreateModel(modelport.CreationConfig{BaseURL: server.URL, ModelName: "local", APIKey: "test-only"})
+	model, err := (OpenAIChatCompletionsAdapter{}).CreateModel(modelport.CreationConfig{
+		BaseURL: server.URL + "/v1", ModelName: "local", APIKey: "test-only",
+		Capabilities: domainmodel.ModelCapabilities{InputTypes: []domainmodel.InputCapability{domainmodel.InputCapabilityText}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := localRequest()
-	request.Images = []modelport.InputImage{modelport.NewInputImage("image/jpeg", nil)}
+	request.Images = []modelport.InputImage{modelport.NewInputImage("image/jpeg", []byte("image data"))}
 	if _, err := model.Generate(t.Context(), request); !errors.Is(err, modelport.ErrImageInputUnsupported) || calls.Load() != 0 {
-		t.Fatalf("unsupported mapping reached HTTP or lost error: calls=%d error=%v", calls.Load(), err)
+		t.Fatalf("explicit text-only profile reached HTTP or lost error: calls=%d error=%v", calls.Load(), err)
+	}
+}
+
+func TestAnthropicAdapterMapsImageToBinaryContent(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []struct {
+				Content []struct {
+					Type   string `json:"type"`
+					Source struct {
+						Type      string `json:"type"`
+						MediaType string `json:"media_type"`
+						Data      string `json:"data"`
+					} `json:"source"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if r.URL.Path != "/messages" || json.NewDecoder(r.Body).Decode(&payload) != nil || len(payload.Messages) != 1 || len(payload.Messages[0].Content) != 2 {
+			t.Errorf("invalid Anthropic multimodal request path=%q payload=%#v", r.URL.Path, payload)
+		} else {
+			imageContent := payload.Messages[0].Content[1]
+			if imageContent.Type != "image" || imageContent.Source.Type != "base64" || imageContent.Source.MediaType != "image/png" || imageContent.Source.Data != base64.StdEncoding.EncodeToString(encoded.Bytes()) {
+				t.Error("Anthropic adapter did not send the verified binary image")
+			}
+		}
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	created, err := (AnthropicMessagesAdapter{}).CreateModel(modelport.CreationConfig{BaseURL: server.URL, ModelName: "local", APIKey: "test-only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := created.(*corellm.Model)
+	if !model.SupportsImageInput() {
+		t.Fatal("Anthropic image input was not enabled by default")
+	}
+	request := localRequest()
+	request.Images = []modelport.InputImage{modelport.NewInputImage("image/png", encoded.Bytes())}
+	if _, err := model.Generate(t.Context(), request); err == nil || calls.Load() != 1 {
+		t.Fatalf("expected server response after receiving image, calls=%d err=%v", calls.Load(), err)
 	}
 }
 
