@@ -45,5 +45,9 @@ func createGoogleGenerativeAIModel(config modelport.CreationConfig, base http.Ro
 		name: config.ModelName, endpoint: strings.TrimRight(endpoint, "/"),
 		client: &http.Client{Transport: modelTransport{base: transport}},
 	}
-	return &corellm.Model{LlmModel: model, RequireStreamStopReason: true}, nil
+	return &corellm.Model{
+		LlmModel: model, RequireStreamStopReason: true,
+		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, GoogleGenerativeAIAdapter{}.Protocol()),
+		ImageInputFormat:  corellm.ImageInputFormatBinary,
+	}, nil
 }

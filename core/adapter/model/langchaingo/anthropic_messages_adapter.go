@@ -44,5 +44,7 @@ func (AnthropicMessagesAdapter) CreateModel(config modelport.CreationConfig) (mo
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true, PrepareRequestContext: withAnthropicCachePrefix,
+		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, AnthropicMessagesAdapter{}.Protocol()),
+		ImageInputFormat:  corellm.ImageInputFormatBinary,
 	}, nil
 }

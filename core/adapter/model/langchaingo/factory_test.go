@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	domainmodel "myai/core/domain/model"
+	corellm "myai/core/llm"
 	modelport "myai/core/port/model"
 )
 
@@ -93,6 +94,24 @@ func TestFactoryValidatesBuiltInProtocolConfigurations(t *testing.T) {
 				t.Fatalf("ValidateConfig() error = %v", err)
 			}
 		})
+	}
+}
+
+func TestGoogleAdapterProvidesBinaryImageInputByDefault(t *testing.T) {
+	created, err := (GoogleGenerativeAIAdapter{}).CreateModel(modelport.CreationConfig{
+		AuthType:  domainmodel.AuthTypeBearer,
+		APIKey:    "test-key",
+		ModelName: "gemini-test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, ok := created.(*corellm.Model)
+	if !ok {
+		t.Fatalf("Google model has unexpected runtime type %T", created)
+	}
+	if !model.SupportsImageInput() || model.ImageInputFormat != corellm.ImageInputFormatBinary {
+		t.Fatalf("Google image capability was not wired to binary input: %#v", model)
 	}
 }
 

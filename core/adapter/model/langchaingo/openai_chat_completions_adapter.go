@@ -61,6 +61,7 @@ func createOpenAIChatModel(config modelport.CreationConfig, protocol domainmodel
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true,
+		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, protocol),
 		// Both adapters use the SDK's Chat Completions image_url wire format.
 		ChatCompletionsImages: protocol == domainmodel.ProtocolOpenAIChatCompletions || protocol == domainmodel.ProtocolMistralChat,
 	}, nil

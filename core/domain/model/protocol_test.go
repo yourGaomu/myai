@@ -21,3 +21,14 @@ func TestNormalizeProtocolSupportsProviderAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeCapabilitiesKeepsExplicitInputSelection(t *testing.T) {
+	legacy := NormalizeCapabilities(ModelCapabilities{}, ProtocolGoogleGenerativeAI)
+	if !legacy.SupportsInput(InputCapabilityText) || !legacy.SupportsInput(InputCapabilityImage) || legacy.SupportsInput(InputCapabilityVideo) {
+		t.Fatalf("unexpected Google defaults: %#v", legacy)
+	}
+	explicit := NormalizeCapabilities(ModelCapabilities{InputTypes: []InputCapability{InputCapabilityText}}, ProtocolGoogleGenerativeAI)
+	if !explicit.SupportsInput(InputCapabilityText) || explicit.SupportsInput(InputCapabilityImage) {
+		t.Fatalf("explicit text-only profile was changed: %#v", explicit)
+	}
+}

@@ -32,6 +32,8 @@ import type {
   ImageModelConfigTestPayload,
   ImageModelConfigUpdatePayload,
   ImageModelSummary,
+  ModelCapabilities,
+  ModelInputType,
   ModelSummary,
   PluginInfo,
   SessionGenerationPreferences,
@@ -290,6 +292,40 @@ const modelProtocols: Array<{ label: string; meta: string; protocol: ModelProtoc
   { label: "Ollama", meta: "本地原生对话", protocol: "ollama-chat" },
 ];
 
+const modelInputTypes: Array<{ value: ModelInputType; label: string; meta: string }> = [
+  { value: "text", label: "文本", meta: "所有聊天模型都需要支持" },
+  { value: "image", label: "图片", meta: "适配器可传 JPEG / PNG" },
+  { value: "video", label: "视频", meta: "能力声明；视频传输尚未接入" },
+  { value: "pdf", label: "PDF", meta: "能力声明；PDF 当前不作为模型附件传输" },
+];
+
+const reasoningLevelOptions = ["low", "medium", "high", "xhigh", "max"];
+
+function defaultModelCapabilities(protocol: ModelProtocol): ModelCapabilities {
+  return {
+    input_types: [
+      "text",
+      ...(protocol === "openai-chat-completions" || protocol === "anthropic-messages" || protocol === "mistral-chat" || protocol === "google-generative-ai" ? ["image" as const] : []),
+    ],
+    conversation_system_messages: true,
+    structured_output: false,
+    native_web_search: false,
+    reasoning_levels: [],
+    reasoning_parameter_mapping: "",
+  };
+}
+
+function modelCapabilitiesForEditor(protocol: ModelProtocol, capabilities?: ModelCapabilities): ModelCapabilities {
+  const defaults = defaultModelCapabilities(protocol);
+  return {
+    ...defaults,
+    ...capabilities,
+    input_types: capabilities?.input_types?.length ? [...capabilities.input_types] : defaults.input_types,
+    reasoning_levels: capabilities?.reasoning_levels ? [...capabilities.reasoning_levels] : [],
+    reasoning_parameter_mapping: capabilities?.reasoning_parameter_mapping || "",
+  };
+}
+
 
 export function SettingsPanel({
   activeSection: selectedSection,
@@ -449,6 +485,7 @@ export function SettingsPanel({
     defaultTemperature: "",
     defaultTopP: "",
     defaultMaxTokens: "",
+    capabilities: defaultModelCapabilities("openai-chat-completions"),
   });
   const effectiveIntentConfig = intentConfig || defaultIntentConfig;
   const [intentStrategy, setIntentStrategy] = useState<IntentStrategy>(effectiveIntentConfig.strategy);
@@ -686,6 +723,7 @@ export function SettingsPanel({
         top_p: topP.value,
         max_output_tokens: maxTokens.value,
       },
+      capabilities: modelForm.capabilities,
     };
   };
 
@@ -694,6 +732,7 @@ export function SettingsPanel({
     setModelForm({
       id: "", name: "", provider: "custom", protocol: "openai-chat-completions", authType: "bearer", baseURL: "", apiKey: "", modelName: "",
       defaultTemperature: "", defaultTopP: "", defaultMaxTokens: "",
+      capabilities: defaultModelCapabilities("openai-chat-completions"),
     });
   };
 
@@ -711,6 +750,7 @@ export function SettingsPanel({
       defaultTemperature: formatOverride(model.defaults?.temperature),
       defaultTopP: formatOverride(model.defaults?.top_p),
       defaultMaxTokens: formatOverride(model.defaults?.max_output_tokens),
+      capabilities: modelCapabilitiesForEditor((model.protocol as ModelProtocol) || "openai-chat-completions", model.capabilities),
     });
     setModelFormError("");
     onClearModelMessage();
@@ -875,6 +915,7 @@ export function SettingsPanel({
                   authType: item.protocol === "ollama-chat" ? "none" : "bearer",
                   apiKey: item.protocol === "ollama-chat" ? "" : current.apiKey,
                   baseURL: item.protocol === "google-generative-ai" ? "" : current.baseURL,
+                  capabilities: defaultModelCapabilities(item.protocol),
                 }))}
                 style={({ pressed }) => buttonFeedback([
                   styles.modeChip,
@@ -934,6 +975,82 @@ export function SettingsPanel({
               </Pressable>
             ))}
           </View>
+          <Text style={styles.settingMeta}>模型能力声明。图片通过协议适配器传输；视频与 PDF 目前仅保存能力标记，尚未接入对话请求传输。</Text>
+          <View style={styles.modeRow}>
+            {modelInputTypes.map((item) => {
+              const selected = modelForm.capabilities.input_types?.includes(item.value) ?? false;
+              const locked = item.value === "text";
+              return (
+                <Pressable
+                  key={item.value}
+                  disabled={locked}
+                  onPress={() => setModelForm((current) => {
+                    const currentTypes = current.capabilities.input_types || ["text"];
+                    const nextTypes = selected
+                      ? currentTypes.filter((value) => value !== item.value)
+                      : [...currentTypes, item.value];
+                    return { ...current, capabilities: { ...current.capabilities, input_types: nextTypes.includes("text") ? nextTypes : ["text", ...nextTypes] } };
+                  })}
+                  style={({ pressed }) => buttonFeedback([
+                    styles.modeChip,
+                    selected && styles.modeChipActive,
+                    locked && styles.disabledButton,
+                  ], pressed)}
+                >
+                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{item.label}</Text>
+                  <Text style={styles.modeChipMeta}>{item.meta}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.settingMeta}>模型能力</Text>
+          <View style={styles.modeRow}>
+            {([
+              ["structured_output", "结构化输出", "JSON Schema / JSON 模式"],
+              ["native_web_search", "原生联网搜索", "服务商能力声明；MyAI 工具另行配置"],
+              ["conversation_system_messages", "对话中系统消息", "支持 system 角色"],
+            ] as const).map(([key, label, meta]) => {
+              const selected = Boolean(modelForm.capabilities[key]);
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, [key]: !selected } }))}
+                  style={({ pressed }) => buttonFeedback([styles.modeChip, selected && styles.modeChipActive], pressed)}
+                >
+                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{label}</Text>
+                  <Text style={styles.modeChipMeta}>{meta}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.settingMeta}>推理等级（从低到高）</Text>
+          <View style={styles.modeRow}>
+            {reasoningLevelOptions.map((level) => {
+              const selected = modelForm.capabilities.reasoning_levels?.includes(level) ?? false;
+              return (
+                <Pressable
+                  key={level}
+                  onPress={() => setModelForm((current) => {
+                    const levels = current.capabilities.reasoning_levels || [];
+                    return { ...current, capabilities: { ...current.capabilities, reasoning_levels: selected ? levels.filter((value) => value !== level) : [...levels, level] } };
+                  })}
+                  style={({ pressed }) => buttonFeedback([styles.modeChip, selected && styles.modeChipActive], pressed)}
+                >
+                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{level}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <TextInput
+            autoCapitalize="none"
+            multiline
+            onChangeText={(value) => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, reasoning_parameter_mapping: value } }))}
+            placeholder='推理参数映射 JSON（可选，例如 {"thinking":{"type":"adaptive"}}）'
+            placeholderTextColor={palette.ink4}
+            style={[styles.input, styles.multilineInput]}
+            textAlignVertical="top"
+            value={modelForm.capabilities.reasoning_parameter_mapping || ""}
+          />
           <Text style={styles.settingMeta}>模型默认生成参数（留空表示使用系统默认值）</Text>
           <View style={[styles.row, styles.generationDefaultsRow]}>
             <TextInput
@@ -1019,6 +1136,7 @@ export function SettingsPanel({
                   <Text numberOfLines={1} style={styles.modelMeta}>
                     {(model.protocol || "openai-chat-completions")} · {(model.auth_type || "bearer")} · {model.has_api_key ? "已配置密钥" : "无密钥"}
                   </Text>
+                  <Text numberOfLines={1} style={styles.modelMeta}>{modelCapabilitySummary(model.capabilities)}</Text>
                   <Text style={styles.modelMeta}>{disabled ? "已禁用" : selected ? "当前会话正在使用" : "点击切换会话模型"}</Text>
                   {model.base_url ? <Text numberOfLines={1} style={styles.modelMeta}>{model.base_url}</Text> : null}
                 </Pressable>
@@ -3117,6 +3235,20 @@ function modelProtocolPlaceholder(protocol: ModelProtocol) {
     case "ollama-chat":
       return "例如 http://127.0.0.1:11434";
   }
+}
+
+function modelCapabilitySummary(capabilities?: ModelCapabilities) {
+  if (!capabilities) {
+    return "能力未配置";
+  }
+  const inputs = (capabilities.input_types || []).map((value) => ({ text: "文本", image: "图片", video: "视频", pdf: "PDF" }[value] || value));
+  const features = [
+    capabilities.structured_output ? "结构化" : "",
+    capabilities.native_web_search ? "联网搜索" : "",
+    capabilities.conversation_system_messages ? "系统消息" : "",
+  ].filter(Boolean);
+  const reasoning = capabilities.reasoning_levels?.length ? `推理：${capabilities.reasoning_levels.join("/")}` : "";
+  return `输入：${inputs.join("/") || "文本"}${features.length ? ` · ${features.join("/")}` : ""}${reasoning ? ` · ${reasoning}` : ""}`;
 }
 
 function permissionHelp(mode: SessionPermissionMode) {

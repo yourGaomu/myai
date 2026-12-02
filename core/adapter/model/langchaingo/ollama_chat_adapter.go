@@ -37,5 +37,9 @@ func (OllamaChatAdapter) CreateModel(config modelport.CreationConfig) (modelport
 	if err != nil {
 		return nil, err
 	}
-	return &corellm.Model{LlmModel: model, RequireStreamStopReason: true}, nil
+	return &corellm.Model{
+		LlmModel: model, RequireStreamStopReason: true,
+		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, OllamaChatAdapter{}.Protocol()),
+		ImageInputFormat:  corellm.ImageInputFormatBinary,
+	}, nil
 }

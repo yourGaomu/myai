@@ -34,6 +34,9 @@ func (s ConfigService) AddConfig(ctx context.Context, command modelcommand.AddCo
 	if err := s.validateDependencies(); err != nil {
 		return modelresult.AddConfig{}, err
 	}
+	if err := domainmodel.ValidateCapabilities(command.Capabilities); err != nil {
+		return modelresult.AddConfig{}, err
+	}
 
 	config := normalizeModelConfig(domainmodel.Config{
 		ID:                        command.ID,
@@ -47,6 +50,7 @@ func (s ConfigService) AddConfig(ctx context.Context, command modelcommand.AddCo
 		IsDefault:                 command.IsDefault,
 		ContextWindowTokens:       command.ContextWindowTokens,
 		MaxOutputTokens:           command.MaxOutputTokens,
+		Capabilities:              domainmodel.NormalizeCapabilities(command.Capabilities, command.Protocol),
 		DefaultGenerationSettings: generation.Clone(command.DefaultGenerationSettings),
 	})
 	if err := validateModelID(config.ID); err != nil {
@@ -82,6 +86,11 @@ func (s ConfigService) UpdateConfig(ctx context.Context, command modelcommand.Up
 	if err := s.validateDependencies(); err != nil {
 		return modelresult.ConfigMutation{}, err
 	}
+	if command.Capabilities != nil {
+		if err := domainmodel.ValidateCapabilities(*command.Capabilities); err != nil {
+			return modelresult.ConfigMutation{}, err
+		}
+	}
 	old, err := s.Repository.GetConfig(ctx, strings.TrimSpace(command.ID))
 	if err != nil {
 		return modelresult.ConfigMutation{}, err
@@ -94,11 +103,15 @@ func (s ConfigService) UpdateConfig(ctx context.Context, command modelcommand.Up
 		apiKey = old.APIKey
 	}
 	contextWindow, outputLimit := old.ContextWindowTokens, old.MaxOutputTokens
+	capabilities := old.Capabilities
 	if command.ContextWindowTokens != nil {
 		contextWindow = *command.ContextWindowTokens
 	}
 	if command.MaxOutputTokens != nil {
 		outputLimit = *command.MaxOutputTokens
+	}
+	if command.Capabilities != nil {
+		capabilities = domainmodel.NormalizeCapabilities(*command.Capabilities, command.Protocol)
 	}
 	config := normalizeModelConfig(domainmodel.Config{
 		ID: old.ID, Name: command.Name, Provider: command.Provider,
@@ -106,6 +119,7 @@ func (s ConfigService) UpdateConfig(ctx context.Context, command modelcommand.Up
 		APIKey: apiKey, ModelName: command.ModelName, Enabled: old.Enabled,
 		IsDefault: old.IsDefault, CreatedAt: old.CreatedAt,
 		ContextWindowTokens: contextWindow, MaxOutputTokens: outputLimit,
+		Capabilities:              capabilities,
 		DefaultGenerationSettings: generation.Clone(command.DefaultGenerationSettings),
 	})
 	config, err = s.prepareUpdatedConfig(config, old)
@@ -264,6 +278,9 @@ func (s ConfigService) TestConfig(ctx context.Context, command modelcommand.AddC
 	if s.Factory == nil {
 		return modelresult.TestConfig{}, errors.New("model factory is nil")
 	}
+	if err := domainmodel.ValidateCapabilities(command.Capabilities); err != nil {
+		return modelresult.TestConfig{}, err
+	}
 
 	config := normalizeModelConfig(domainmodel.Config{
 		ID:                        command.ID,
@@ -276,6 +293,7 @@ func (s ConfigService) TestConfig(ctx context.Context, command modelcommand.AddC
 		ModelName:                 command.ModelName,
 		ContextWindowTokens:       command.ContextWindowTokens,
 		MaxOutputTokens:           command.MaxOutputTokens,
+		Capabilities:              domainmodel.NormalizeCapabilities(command.Capabilities, command.Protocol),
 		DefaultGenerationSettings: generation.Clone(command.DefaultGenerationSettings),
 	})
 	config, err := s.prepareNewConfig(config)
@@ -284,12 +302,13 @@ func (s ConfigService) TestConfig(ctx context.Context, command modelcommand.AddC
 	}
 
 	model, err := s.Factory.CreateModel(modelport.CreationConfig{
-		Provider:  config.Provider,
-		Protocol:  config.Protocol,
-		AuthType:  config.AuthType,
-		APIKey:    config.APIKey,
-		BaseURL:   config.BaseURL,
-		ModelName: config.ModelName,
+		Provider:     config.Provider,
+		Protocol:     config.Protocol,
+		AuthType:     config.AuthType,
+		APIKey:       config.APIKey,
+		BaseURL:      config.BaseURL,
+		ModelName:    config.ModelName,
+		Capabilities: config.Capabilities,
 	})
 	if err != nil {
 		return modelresult.TestConfig{}, err
@@ -452,6 +471,7 @@ func modelInfo(config domainmodel.Config) modelport.ModelInfo {
 		AuthType: config.AuthType, BaseURL: config.BaseURL, HasAPIKey: config.APIKey != "",
 		ModelName: config.ModelName, Enabled: config.Enabled, IsDefault: config.IsDefault,
 		ContextWindowTokens: config.ContextWindowTokens, MaxOutputTokens: config.MaxOutputTokens,
+		Capabilities:              domainmodel.NormalizeCapabilities(config.Capabilities, config.Protocol),
 		DefaultGenerationSettings: generation.Clone(config.DefaultGenerationSettings),
 	}
 }

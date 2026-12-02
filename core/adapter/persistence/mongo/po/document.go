@@ -152,21 +152,27 @@ type AssetDocument struct {
 }
 
 type ModelConfigDocument struct {
-	ID                        string                      `bson:"_id"`
-	Name                      string                      `bson:"name"`
-	Provider                  string                      `bson:"provider"`
-	Protocol                  string                      `bson:"protocol,omitempty"`
-	AuthType                  string                      `bson:"auth_type,omitempty"`
-	BaseURL                   string                      `bson:"base_url"`
-	APIKey                    string                      `bson:"api_key"`
-	ModelName                 string                      `bson:"model_name"`
-	Enabled                   bool                        `bson:"enabled"`
-	IsDefault                 bool                        `bson:"is_default"`
-	ContextWindowTokens       int                         `bson:"context_window_tokens,omitempty"`
-	MaxOutputTokens           int                         `bson:"max_output_tokens,omitempty"`
-	DefaultGenerationSettings *GenerationSettingsDocument `bson:"default_generation_settings,omitempty"`
-	CreatedAt                 time.Time                   `bson:"created_at"`
-	UpdatedAt                 time.Time                   `bson:"updated_at"`
+	ID                         string                      `bson:"_id"`
+	Name                       string                      `bson:"name"`
+	Provider                   string                      `bson:"provider"`
+	Protocol                   string                      `bson:"protocol,omitempty"`
+	AuthType                   string                      `bson:"auth_type,omitempty"`
+	BaseURL                    string                      `bson:"base_url"`
+	APIKey                     string                      `bson:"api_key"`
+	ModelName                  string                      `bson:"model_name"`
+	Enabled                    bool                        `bson:"enabled"`
+	IsDefault                  bool                        `bson:"is_default"`
+	ContextWindowTokens        int                         `bson:"context_window_tokens,omitempty"`
+	MaxOutputTokens            int                         `bson:"max_output_tokens,omitempty"`
+	InputTypes                 []string                    `bson:"input_types,omitempty"`
+	StructuredOutput           bool                        `bson:"structured_output"`
+	NativeWebSearch            bool                        `bson:"native_web_search"`
+	ConversationSystemMessages bool                        `bson:"conversation_system_messages"`
+	ReasoningLevels            []string                    `bson:"reasoning_levels,omitempty"`
+	ReasoningParameterMapping  string                      `bson:"reasoning_parameter_mapping,omitempty"`
+	DefaultGenerationSettings  *GenerationSettingsDocument `bson:"default_generation_settings,omitempty"`
+	CreatedAt                  time.Time                   `bson:"created_at"`
+	UpdatedAt                  time.Time                   `bson:"updated_at"`
 }
 
 type GenerationSettingsDocument struct {

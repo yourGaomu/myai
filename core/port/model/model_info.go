@@ -19,5 +19,6 @@ type ModelInfo struct {
 	// Zero means unknown; callers should supply provider/configuration metadata.
 	ContextWindowTokens       int
 	MaxOutputTokens           int
+	Capabilities              domainmodel.ModelCapabilities
 	DefaultGenerationSettings generation.Settings
 }

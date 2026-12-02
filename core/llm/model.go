@@ -13,22 +13,30 @@ import (
 
 	llmmapper "myai/core/adapter/llm/langchaingo"
 	generation "myai/core/domain/generation"
+	domainmodel "myai/core/domain/model"
 	modelport "myai/core/port/model"
 )
 
 type Model struct {
 	LlmModel llms.Model
 	Policy   RequestPolicy
+	// ModelCapabilities is the normalized profile selected when the adapter
+	// created this model. It describes the remote model, not only the wire
+	// protocol.
+	ModelCapabilities domainmodel.ModelCapabilities
 	// Enable when the SDK preserves finish metadata in streaming responses.
 	RequireStreamStopReason bool
 	// ChatCompletionsImages is set by adapters with a verified image_url mapping.
 	ChatCompletionsImages bool
+	// ImageInputFormat selects the provider wire representation for images.
+	ImageInputFormat ImageInputFormat
 	// PrepareRequestContext lets an adapter retain request metadata the SDK cannot represent.
 	PrepareRequestContext func(context.Context, modelport.GenerateRequest) context.Context
 }
 
 var _ modelport.ChatModelPort = (*Model)(nil)
 var _ modelport.ImageInputSupport = (*Model)(nil)
+var _ modelport.CapabilitiesProvider = (*Model)(nil)
 
 type TokenUsage = modelport.TokenUsage
 type ChatResult = modelport.ChatResult
@@ -37,15 +45,36 @@ type ToolResultEvent = modelport.ToolResultEvent
 type ToolPermissionRequest = modelport.ToolPermissionRequest
 type GenerateRequest = modelport.GenerateRequest
 
+type ImageInputFormat = llmmapper.ImageInputFormat
+
+const (
+	ImageInputFormatURL    = llmmapper.ImageInputFormatURL
+	ImageInputFormatBinary = llmmapper.ImageInputFormatBinary
+)
+
 func (m *Model) SupportsImageInput() bool {
-	return m != nil && m.ChatCompletionsImages
+	if m == nil {
+		return false
+	}
+	wireSupported := m.ChatCompletionsImages || m.ImageInputFormat == ImageInputFormatBinary
+	if !m.ModelCapabilities.IsZero() {
+		return wireSupported && m.ModelCapabilities.SupportsInput(domainmodel.InputCapabilityImage)
+	}
+	return wireSupported
+}
+
+func (m *Model) Capabilities() domainmodel.ModelCapabilities {
+	if m == nil {
+		return domainmodel.ModelCapabilities{}
+	}
+	return m.ModelCapabilities
 }
 
 func (m *Model) Generate(ctx context.Context, request modelport.GenerateRequest) (modelport.ChatResult, error) {
 	if len(request.Images) > 0 && !m.SupportsImageInput() {
 		return modelport.ChatResult{}, modelport.ErrImageInputUnsupported
 	}
-	messages, err := llmmapper.ToLLMRequest(request)
+	messages, err := llmmapper.ToLLMRequestWithImageFormat(request, m.ImageInputFormat)
 	if err != nil {
 		return modelport.ChatResult{}, err
 	}

@@ -18,6 +18,7 @@ type Config struct {
 	IsDefault                 bool
 	ContextWindowTokens       int
 	MaxOutputTokens           int
+	Capabilities              ModelCapabilities
 	CreatedAt                 time.Time
 	UpdatedAt                 time.Time
 	DefaultGenerationSettings generation.Settings

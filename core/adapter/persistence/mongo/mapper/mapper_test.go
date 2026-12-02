@@ -141,6 +141,13 @@ func TestRecordDocumentMappersRoundTrip(t *testing.T) {
 	model := domainmodel.Config{
 		ID: "gpt-5", Name: "GPT-5", Provider: "openai", BaseURL: "https://api.example.test",
 		APIKey: "secret", ModelName: "gpt-5", Enabled: true, IsDefault: true,
+		Capabilities: domainmodel.ModelCapabilities{
+			InputTypes:                 []domainmodel.InputCapability{domainmodel.InputCapabilityText, domainmodel.InputCapabilityImage, domainmodel.InputCapabilityPDF},
+			StructuredOutput:           true,
+			ConversationSystemMessages: true,
+			ReasoningLevels:            []string{"low", "high"},
+			ReasoningParameterMapping:  `{"thinking":{"type":"adaptive"}}`,
+		},
 		DefaultGenerationSettings: generation.Settings{Temperature: &temperature, TopP: &topP, MaxOutputTokens: &maxTokens},
 		CreatedAt:                 now, UpdatedAt: now,
 	}

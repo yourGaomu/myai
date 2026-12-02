@@ -938,6 +938,16 @@ type ModelSummary struct {
 	Enabled             bool               `json:"enabled"`
 	IsDefault           bool               `json:"is_default"`
 	Defaults            GenerationSettings `json:"defaults,omitempty"`
+	Capabilities        ModelCapabilities  `json:"capabilities,omitempty"`
+}
+
+type ModelCapabilities struct {
+	InputTypes                 []string `json:"input_types,omitempty"`
+	StructuredOutput           bool     `json:"structured_output"`
+	NativeWebSearch            bool     `json:"native_web_search"`
+	ConversationSystemMessages bool     `json:"conversation_system_messages"`
+	ReasoningLevels            []string `json:"reasoning_levels,omitempty"`
+	ReasoningParameterMapping  string   `json:"reasoning_parameter_mapping,omitempty"`
 }
 
 type ModelListPayload struct{}
@@ -971,6 +981,7 @@ type ModelConfigAddPayload struct {
 	ModelName           string             `json:"model_name,omitempty"`
 	IsDefault           bool               `json:"is_default,omitempty"`
 	Defaults            GenerationSettings `json:"defaults,omitempty"`
+	Capabilities        *ModelCapabilities `json:"capabilities,omitempty"`
 }
 
 type ModelConfigAddResultPayload struct {
