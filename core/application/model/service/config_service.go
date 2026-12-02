@@ -11,6 +11,7 @@ import (
 	modelcommand "myai/core/application/model/command"
 	modelappport "myai/core/application/model/port"
 	modelresult "myai/core/application/model/result"
+	routegroupapi "myai/core/application/modelroute/api"
 	generation "myai/core/domain/generation"
 	domainmessage "myai/core/domain/message"
 	domainmodel "myai/core/domain/model"
@@ -20,12 +21,13 @@ import (
 
 type ConfigService struct {
 	// 新模型必须先通过 Factory 创建成功并持久化，最后才进入运行时 Registry。
-	Repository modelport.ConfigRepository
-	Registry   modelport.MutableRegistry
-	Factory    modelport.Factory
-	Usage      modelappport.UsageChecker
-	Default    modelappport.DefaultModelUpdater
-	Now        func() time.Time
+	Repository  modelport.ConfigRepository
+	Registry    modelport.MutableRegistry
+	Factory     modelport.Factory
+	Usage       modelappport.UsageChecker
+	RouteGroups routegroupapi.Service
+	Default     modelappport.DefaultModelUpdater
+	Now         func() time.Time
 }
 
 var _ modelapi.ConfigService = ConfigService{}
@@ -166,6 +168,15 @@ func (s ConfigService) SetEnabled(ctx context.Context, command modelcommand.SetE
 		if inUse {
 			return modelresult.ConfigMutation{}, fmt.Errorf("cannot disable model %s because it is used by a session", config.ID)
 		}
+		if s.RouteGroups != nil {
+			referenced, err := s.RouteGroups.IsModelReferenced(ctx, config.ID)
+			if err != nil {
+				return modelresult.ConfigMutation{}, fmt.Errorf("cannot verify route group references: %w", err)
+			}
+			if referenced {
+				return modelresult.ConfigMutation{}, fmt.Errorf("cannot disable model %s because a route group references it", config.ID)
+			}
+		}
 	}
 	config.Enabled = command.Enabled
 	config.UpdatedAt = s.now()
@@ -247,6 +258,15 @@ func (s ConfigService) DeleteConfig(ctx context.Context, command modelcommand.De
 	}
 	if inUse {
 		return modelresult.ConfigMutation{}, fmt.Errorf("cannot delete model %s because it is used by a session; switch each session that uses it to another enabled model first", modelID)
+	}
+	if s.RouteGroups != nil {
+		referenced, err := s.RouteGroups.IsModelReferenced(ctx, modelID)
+		if err != nil {
+			return modelresult.ConfigMutation{}, fmt.Errorf("cannot verify route group references: %w", err)
+		}
+		if referenced {
+			return modelresult.ConfigMutation{}, fmt.Errorf("cannot delete model %s because a route group references it", modelID)
+		}
 	}
 	if config.Enabled {
 		configs, err := s.Repository.ListConfigs(ctx)
@@ -429,6 +449,7 @@ func (s ConfigService) createModel(config domainmodel.Config) (modelport.ChatMod
 	return s.Factory.CreateModel(modelport.CreationConfig{
 		Provider: config.Provider, Protocol: config.Protocol, AuthType: config.AuthType,
 		APIKey: config.APIKey, BaseURL: config.BaseURL, ModelName: config.ModelName,
+		Capabilities: config.Capabilities,
 	})
 }
 
@@ -504,6 +525,9 @@ func validateModelID(modelID string) error {
 	}
 	if strings.ContainsAny(modelID, " \t\r\n") {
 		return errors.New("model id cannot contain spaces")
+	}
+	if strings.HasPrefix(modelID, "group/") {
+		return errors.New("model id cannot use the reserved group/ prefix")
 	}
 	return nil
 }

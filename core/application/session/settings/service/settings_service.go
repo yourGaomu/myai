@@ -10,15 +10,18 @@ import (
 	settingsport "myai/core/application/session/settings/port"
 	"myai/core/contextmgr"
 	generation "myai/core/domain/generation"
+	routegroup "myai/core/domain/modelroute"
 	modelport "myai/core/port/model"
+	routegroupport "myai/core/port/modelroute"
 	"myai/core/session"
 )
 
 type SettingsService struct {
 	// 设置操作先确保目标会话加载到内存，再修改聚合根；持久化和事件由 UseCase 负责。
-	Memory settingsport.MemoryStore
-	Loader settingsport.SessionLoader
-	Models modelport.Registry
+	Memory      settingsport.MemoryStore
+	Loader      settingsport.SessionLoader
+	Models      modelport.Registry
+	RouteGroups routegroupport.Repository
 }
 
 var _ settingsport.SettingsService = SettingsService{}
@@ -34,7 +37,18 @@ func (s SettingsService) SwitchModel(ctx context.Context, command settingscomman
 	if s.Models == nil {
 		return nil, errors.New("llm client is nil")
 	}
-	if !s.Models.HasModel(modelID) {
+	if groupID, isGroup := routegroup.ParseSelectionID(modelID); isGroup {
+		if s.RouteGroups == nil {
+			return nil, fmt.Errorf("route group not found: %s", groupID)
+		}
+		group, err := s.RouteGroups.GetGroup(ctx, groupID)
+		if err != nil {
+			return nil, fmt.Errorf("route group not found: %s", groupID)
+		}
+		if !group.Enabled {
+			return nil, fmt.Errorf("route group is disabled: %s", groupID)
+		}
+	} else if !s.Models.HasModel(modelID) {
 		return nil, fmt.Errorf("model not found: %s", modelID)
 	}
 

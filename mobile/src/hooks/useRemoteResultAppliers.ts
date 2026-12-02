@@ -19,6 +19,9 @@ import type {
   ModelConfigAddResultPayload,
   ModelConfigMutationResultPayload,
   ModelConfigTestResultPayload,
+  ModelRouteGroup,
+  ModelRouteGroupListResultPayload,
+  ModelRouteGroupMutationResultPayload,
   ModelSummary,
   ModelSwitchResultPayload,
   Plan,
@@ -72,6 +75,7 @@ type Args = {
   setHistoryDiff: (diff: HistoryDiffResultPayload | null) => void;
   setHistoryMessage: (message: string) => void;
   setModels: (models: ModelSummary[]) => void;
+  setRouteGroups: (groups: ModelRouteGroup[]) => void;
   setModelMessage: (message: string) => void;
   setModelMessageError: (error: boolean) => void;
   setSelectedChange: (path: string) => void;
@@ -123,6 +127,7 @@ export function useRemoteResultAppliers({
   setHistoryDiff,
   setHistoryMessage,
   setModels,
+  setRouteGroups,
   setModelMessage,
   setModelMessageError,
   setSelectedChange,
@@ -312,6 +317,7 @@ export function useRemoteResultAppliers({
 
     const applyModelList = (payload?: ModelListResultPayload) => {
       setModels(payload?.models || []);
+      setRouteGroups(payload?.route_groups || []);
       setModelMessageError(false);
       if (payload?.current_model_id) {
         setCurrentModelID(payload.current_model_id);
@@ -346,6 +352,17 @@ export function useRemoteResultAppliers({
       setModels(payload?.models || []);
       setModelMessageError(false);
       setModelMessage(payload?.message || "模型设置已更新。");
+    };
+
+    const applyModelRouteGroupMutation = (payload?: ModelRouteGroupMutationResultPayload) => {
+      setRouteGroups(payload?.groups || []);
+      if (payload?.models) setModels(payload.models);
+      setModelMessageError(false);
+      setModelMessage(payload?.message || "路由组已更新。");
+    };
+
+    const applyModelRouteGroupList = (payload?: ModelRouteGroupListResultPayload) => {
+      setRouteGroups(payload?.groups || []);
     };
 
     const applyModelConfigError = (message: string) => {
@@ -466,6 +483,8 @@ export function useRemoteResultAppliers({
       applyModelConfigTest,
       applyModelConfigMutation,
       applyModelConfigError,
+      applyModelRouteGroupList,
+      applyModelRouteGroupMutation,
       applyModelSwitch,
       applySkillList,
       applySessionChanged,
@@ -499,6 +518,7 @@ export function useRemoteResultAppliers({
     setHistoryDiff,
     setHistoryMessage,
     setModels,
+    setRouteGroups,
     setModelMessage,
     setModelMessageError,
     setSelectedChange,

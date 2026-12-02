@@ -31,6 +31,7 @@ import (
 	imagemodelapi "myai/core/application/imagemodel/api"
 	searchapi "myai/core/application/knowledge/search/api"
 	modelservice "myai/core/application/model/service"
+	modelrouteservice "myai/core/application/modelroute/service"
 	planserviceapp "myai/core/application/plan/service"
 	runtimeservice "myai/core/application/runtime/service"
 	bootstrapservice "myai/core/application/session/bootstrap/service"
@@ -52,6 +53,7 @@ import (
 	historyport "myai/core/port/history"
 	imagemodelport "myai/core/port/imagemodel"
 	modelport "myai/core/port/model"
+	modelrouteport "myai/core/port/modelroute"
 	outboxport "myai/core/port/outbox"
 	persistenceport "myai/core/port/persistence"
 	repository "myai/core/port/repository"
@@ -106,6 +108,15 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 	if userID == "" {
 		userID = defaultUserID
 	}
+	var routeGroupRepository modelrouteport.Repository
+	if repository, ok := configuration.Store.(modelrouteport.Repository); ok {
+		routeGroupRepository = repository
+	}
+	routeGroups := modelrouteservice.Service{
+		Repository: routeGroupRepository,
+		Models:     configuration.Models, Metadata: configuration.Models,
+		Usage: modelusage.Checker{Sessions: configuration.Store},
+	}
 	var runCommands agentrunapi.CommandService
 	var runQueries agentrunapi.QueryService
 	if configuration.AgentRuns != nil {
@@ -130,9 +141,10 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 		Messages: configuration.Store,
 	}
 	settings := settingsservice.SettingsService{
-		Memory: configuration.Sessions,
-		Loader: loader,
-		Models: configuration.Models,
+		Memory:      configuration.Sessions,
+		Loader:      loader,
+		Models:      configuration.Models,
+		RouteGroups: routeGroupRepository,
 	}
 	sessionQueries := queryservice.SessionQueryService{
 		Sessions: configuration.Store,
@@ -297,6 +309,7 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 	assistantGeneration := generationservice.AssistantGenerationService{
 		Models:            configuration.Models,
 		ModelMetadata:     configuration.Models,
+		RouteGroups:       routeGroups,
 		Contexts:          contexts,
 		Compactor:         compactor,
 		AgentRunner:       agentLoop,
@@ -392,7 +405,7 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 	}
 
 	// ChatService 只拿接口，不知道 Mongo、Redis、LangChainGo 等具体技术实现。
-	classifier := service.AutoPlanClassifier(service.ModelAutoPlanClassifier{Models: configuration.Models, Metadata: configuration.Models})
+	classifier := service.AutoPlanClassifier(service.ModelAutoPlanClassifier{Models: configuration.Models, Metadata: configuration.Models, RouteGroups: routeGroups})
 	if configuration.IntentController != nil {
 		classifier = configuration.IntentController
 	}
@@ -415,10 +428,11 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 		TurnInputQueue:  turnInputQueue,
 		PlanExecution:   planExecution,
 		SessionCompaction: compactionservice.SessionService{
-			Sessions:  loader,
-			Models:    configuration.Models,
-			Compactor: compactor,
-			Contexts:  contextQueries,
+			Sessions:    loader,
+			Models:      configuration.Models,
+			RouteGroups: routeGroups,
+			Compactor:   compactor,
+			Contexts:    contextQueries,
 		},
 		ContextQueries:   contextQueries,
 		RetrievalContext: retrievalContext,
@@ -435,12 +449,14 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 
 		ImageModels:      configuration.ImageModels,
 		ImageModelConfig: configuration.ImageModelConfig,
+		RouteGroups:      routeGroups,
 		ModelConfig: modelservice.ConfigService{
-			Repository: configuration.Store,
-			Registry:   configuration.Models,
-			Factory:    configuration.ModelFactory,
-			Usage:      modelusage.Checker{Sessions: configuration.Store},
-			Default:    configuration.Sessions,
+			Repository:  configuration.Store,
+			Registry:    configuration.Models,
+			Factory:     configuration.ModelFactory,
+			Usage:       modelusage.Checker{Sessions: configuration.Store},
+			RouteGroups: routeGroups,
+			Default:     configuration.Sessions,
 		},
 		ModelQueries:    modelservice.QueryService{Catalog: configuration.Models},
 		SkillCatalog:    skillCatalog,

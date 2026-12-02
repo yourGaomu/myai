@@ -10,6 +10,7 @@ import { AppearanceSettings } from "./sections/AppearanceSettings";
 import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalogSection";
 import { MotionSettings } from "./sections/MotionSettings";
 import { ImageModelSettingsSection } from "./ImageModelSettingsSection";
+import { ModelRouteGroupsSection } from "./ModelRouteGroupsSection";
 import { SubagentPanel } from "../subagents/SubagentPanel";
 import { PluginPanel } from "../plugins/PluginPanel";
 import { mobileAndroidVersionCode, mobileAppVersion } from "../../constants/app";
@@ -34,6 +35,7 @@ import type {
   ImageModelSummary,
   ModelCapabilities,
   ModelInputType,
+  ModelRouteGroup,
   ModelSummary,
   PluginInfo,
   SessionGenerationPreferences,
@@ -146,6 +148,7 @@ type Props = {
   modelMessageError: boolean;
   deviceID: string;
   models: ModelSummary[];
+  routeGroups: ModelRouteGroup[];
   imageModels: ImageModelSummary[];
   imageModelDefaultID: string;
   imageModelMessage: string;
@@ -176,6 +179,8 @@ type Props = {
   onOpenPlan: () => void;
   onPair: () => void;
   onRefreshModels: () => void;
+  onSaveModelRouteGroup: (group: ModelRouteGroup) => void;
+  onDeleteModelRouteGroup: (id: string) => void;
   onAddModelConfig: (config: ModelConfigDraft) => void;
   onUpdateModelConfig: (config: ModelConfigDraft) => void;
   onDeleteModelConfig: (modelID: string) => void;
@@ -363,6 +368,7 @@ export function SettingsPanel({
   modelMessageError,
   deviceID,
   models,
+  routeGroups,
   imageModels,
   imageModelDefaultID,
   imageModelMessage,
@@ -393,6 +399,8 @@ export function SettingsPanel({
   onOpenPlan,
   onPair,
   onRefreshModels,
+  onSaveModelRouteGroup,
+  onDeleteModelRouteGroup,
   onAddModelConfig,
   onUpdateModelConfig,
   onDeleteModelConfig,
@@ -761,6 +769,7 @@ export function SettingsPanel({
   const modelMutationBusy = pendingActions.models || modelDeletePending;
   const selectedModelID = activeSession?.model || currentModelID;
   const selectedModel = activeModel?.id === selectedModelID ? activeModel : models.find((model) => model.id === selectedModelID);
+  const concreteModels = models.filter((model) => !model.is_route_group);
 
   const confirmDeleteModel = (model: ModelSummary) => {
     const modelID = model.id;
@@ -888,6 +897,15 @@ export function SettingsPanel({
           <ButtonContent color={palette.ink1} text={modelFormOpen ? "取消添加" : "添加第三方模型"} />
         </Pressable>
       </View>
+
+      <ModelRouteGroupsSection
+        connected={connected}
+        groups={routeGroups}
+        models={concreteModels}
+        onDelete={onDeleteModelRouteGroup}
+        onSave={onSaveModelRouteGroup}
+        pending={modelMutationBusy}
+      />
 
       {modelDeleteFeedback ? (
         <Text
@@ -1117,9 +1135,9 @@ export function SettingsPanel({
         </View>
       ) : null}
 
-      {models.length > 0 ? (
+      {concreteModels.length > 0 ? (
         <View style={styles.modelGrid}>
-          {models.map((model) => {
+          {concreteModels.map((model) => {
             const selected = model.id === selectedModelID;
             const disabled = model.enabled === false;
             const deleting = modelDeletePending && modelDeleteFeedback.modelID === model.id;

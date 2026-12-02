@@ -175,10 +175,9 @@ func (tool *SpawnAgentTool) Call(ctx context.Context, args json.RawMessage) (too
 		// researcher is the default; writable roles must be selected explicitly.
 		definitionID = "researcher"
 	}
+	// An explicit child model overrides its definition. Otherwise preserve the
+	// definition's model and use the parent's effective model only as fallback.
 	modelID := strings.TrimSpace(input.Model)
-	if modelID == "" {
-		modelID = execution.ModelID
-	}
 	result, err := tool.service.Start(ctx, subagentcommand.StartTask{
 		ParentSessionID: execution.SessionID, CreatedRequestID: execution.RequestID,
 		ParentTaskID:     execution.TaskID,
@@ -188,7 +187,7 @@ func (tool *SpawnAgentTool) Call(ctx context.Context, args json.RawMessage) (too
 		DefinitionID: definitionID, Instruction: input.Message, Title: input.TaskName,
 		TaskName: input.TaskName, AgentNickname: strings.TrimSpace(input.AgentType),
 		ModelID:         modelID,
-		FallbackModelID: modelID, WorkspaceRoot: execution.WorkspaceRoot,
+		FallbackModelID: execution.ModelID, WorkspaceRoot: execution.WorkspaceRoot,
 	})
 	if err != nil {
 		return tooldef.ToolOutput{}, err

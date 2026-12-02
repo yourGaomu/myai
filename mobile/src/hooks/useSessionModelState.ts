@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
 
-import type { CompactInfo, ModelSummary, SessionSummary } from "../protocol";
+import type { CompactInfo, ModelRouteGroup, ModelSummary, SessionSummary } from "../protocol";
 
 // 统一保存 Session、模型和压缩结果，服务端 SessionSummary 是主要数据来源。
 export function useSessionModelState() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [deletedSessions, setDeletedSessions] = useState<SessionSummary[]>([]);
   const [models, setModels] = useState<ModelSummary[]>([]);
+  const [routeGroups, setRouteGroups] = useState<ModelRouteGroup[]>([]);
   const [modelMessage, setModelMessage] = useState("");
   const [modelMessageError, setModelMessageError] = useState(false);
   const [sessionCompacts, setSessionCompacts] = useState<Record<string, CompactInfo>>({});
@@ -19,6 +20,7 @@ export function useSessionModelState() {
   }, []);
   const clearModels = useCallback(() => {
     setModels([]);
+    setRouteGroups([]);
     setModelMessage("");
     setModelMessageError(false);
     setCurrentModelID("");
@@ -38,11 +40,13 @@ export function useSessionModelState() {
     modelMessageError,
     deletedSessions,
     models,
+    routeGroups,
     sessionCompacts,
     sessions,
     setCurrentModelID,
     setDeletedSessions,
     setModels,
+    setRouteGroups,
     setModelMessage,
     setModelMessageError,
     setSessionCompact,

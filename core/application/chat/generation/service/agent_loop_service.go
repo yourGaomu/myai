@@ -157,7 +157,7 @@ func (s AgentLoopService) Run(ctx context.Context, command generationcommand.Run
 		if command.Stream.OnUserQuestion == nil {
 			tools = filterInteractiveTools(tools)
 		}
-		result, snapshot, err := s.generateSample(runCtx, command, tools, &images, &overflowRetried)
+		result, snapshot, err := s.generateSample(runCtx, &command, tools, &images, &overflowRetried)
 		if err != nil {
 			return modelport.ChatResult{}, err
 		}
@@ -193,7 +193,8 @@ func (s AgentLoopService) Run(ctx context.Context, command generationcommand.Run
 		}
 		assistantMessage := domainmessage.Assistant(result.Content, result.Reasoning, result.ToolCalls)
 		toolResult, err := s.executeTools(runCtx, generationcommand.ToolExecution{
-			Session: session.Clone(command.Session), Calls: result.ToolCalls, Stream: command.Stream, RequestID: command.RequestID,
+			Session: session.Clone(command.Session), ModelID: command.EffectiveModelID,
+			Calls: result.ToolCalls, Stream: command.Stream, RequestID: command.RequestID,
 			ForceChatMode: command.ForceChatMode, RequestBudget: &budget,
 			PromptMessages: domainmessage.CloneAll(snapshot.Messages), AssistantMessage: &assistantMessage,
 		})
@@ -262,7 +263,7 @@ func (s AgentLoopService) Run(ctx context.Context, command generationcommand.Run
 		return modelport.ChatResult{}, drainErr
 	}
 	// A tool-free final sample uses the same recovery limit as prior samples.
-	result, _, err := s.generateSample(runCtx, command, nil, &images, &overflowRetried)
+	result, _, err := s.generateSample(runCtx, &command, nil, &images, &overflowRetried)
 	if err != nil {
 		return modelport.ChatResult{}, err
 	}

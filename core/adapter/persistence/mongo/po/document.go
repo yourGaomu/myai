@@ -175,6 +175,46 @@ type ModelConfigDocument struct {
 	UpdatedAt                  time.Time                   `bson:"updated_at"`
 }
 
+type ModelRouteGroupDocument struct {
+	ID                string                          `bson:"_id"`
+	Name              string                          `bson:"name"`
+	Enabled           bool                            `bson:"enabled"`
+	Strategy          string                          `bson:"strategy"`
+	FallbackEnabled   bool                            `bson:"fallback_enabled"`
+	Members           []string                        `bson:"members"`
+	PlannerModelID    string                          `bson:"planner_model_id,omitempty"`
+	PlannerFallbacks  []string                        `bson:"planner_fallbacks,omitempty"`
+	ExecutorModelID   string                          `bson:"executor_model_id,omitempty"`
+	ExecutorFallbacks []string                        `bson:"executor_fallbacks,omitempty"`
+	IntentModelID     string                          `bson:"intent_model_id,omitempty"`
+	IntentConfidence  float64                         `bson:"intent_confidence,omitempty"`
+	IntentGroups      []ModelRouteIntentGroupDocument `bson:"intent_groups,omitempty"`
+	Rules             []ModelRouteRuleDocument        `bson:"rules,omitempty"`
+	CreatedAt         time.Time                       `bson:"created_at"`
+	UpdatedAt         time.Time                       `bson:"updated_at"`
+}
+
+type ModelRouteIntentGroupDocument struct {
+	ID          string   `bson:"id"`
+	Name        string   `bson:"name"`
+	Description string   `bson:"description,omitempty"`
+	Examples    []string `bson:"examples,omitempty"`
+}
+
+type ModelRouteRuleDocument struct {
+	ID            string                            `bson:"id"`
+	Name          string                            `bson:"name"`
+	Priority      int                               `bson:"priority"`
+	MatchMode     string                            `bson:"match_mode"`
+	TargetModelID string                            `bson:"target_model_id"`
+	Conditions    []ModelRouteRuleConditionDocument `bson:"conditions"`
+}
+
+type ModelRouteRuleConditionDocument struct {
+	Type  string `bson:"type"`
+	Value string `bson:"value,omitempty"`
+}
+
 type GenerationSettingsDocument struct {
 	Temperature     *float64 `bson:"temperature,omitempty"`
 	TopP            *float64 `bson:"top_p,omitempty"`

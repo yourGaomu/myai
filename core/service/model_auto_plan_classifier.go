@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	routegroupapi "myai/core/application/modelroute/api"
 	generation "myai/core/domain/generation"
 	domainmessage "myai/core/domain/message"
+	routegroup "myai/core/domain/modelroute"
 	modelport "myai/core/port/model"
 	"myai/core/session"
 )
@@ -33,6 +35,7 @@ Return exactly one JSON object, with no Markdown:
 type ModelAutoPlanClassifier struct {
 	Models        modelport.Registry
 	Metadata      modelport.MetadataProvider
+	RouteGroups   routegroupapi.Service
 	Timeout       time.Duration
 	MinConfidence float64
 }
@@ -62,14 +65,37 @@ func (c ModelAutoPlanClassifier) Classify(ctx context.Context, current *session.
 	if c.Models == nil {
 		return AutoPlanDecision{}, errors.New("semantic auto-plan model registry is nil")
 	}
-	model := c.Models.GetModel(strings.TrimSpace(current.Model))
+	modelID := strings.TrimSpace(current.Model)
+	if groupID, isGroup := routegroup.ParseSelectionID(modelID); isGroup {
+		if c.RouteGroups == nil {
+			return AutoPlanDecision{}, fmt.Errorf("route group not found for semantic classification: %s", groupID)
+		}
+		group, err := c.RouteGroups.Get(ctx, groupID)
+		if err != nil {
+			return AutoPlanDecision{}, fmt.Errorf("load route group for semantic classification: %w", err)
+		}
+		if !group.Enabled {
+			return AutoPlanDecision{}, fmt.Errorf("route group is disabled for semantic classification: %s", group.Name)
+		}
+		modelID = ""
+		for _, memberID := range group.Members {
+			if c.Models.GetModel(memberID) != nil {
+				modelID = memberID
+				break
+			}
+		}
+		if modelID == "" {
+			return AutoPlanDecision{}, fmt.Errorf("route group %s has no available model for semantic classification", group.Name)
+		}
+	}
+	model := c.Models.GetModel(modelID)
 	if model == nil {
-		return AutoPlanDecision{}, fmt.Errorf("semantic auto-plan model not found: %s", strings.TrimSpace(current.Model))
+		return AutoPlanDecision{}, fmt.Errorf("semantic auto-plan model not found: %s", modelID)
 	}
 
 	settings := generation.SystemDefaults()
 	if c.Metadata != nil {
-		if info, ok := c.Metadata.GetModelInfo(current.Model); ok {
+		if info, ok := c.Metadata.GetModelInfo(modelID); ok {
 			resolved, err := generation.Resolve(info.DefaultGenerationSettings, current.GenerationSettings)
 			if err != nil {
 				return AutoPlanDecision{}, err

@@ -9,6 +9,7 @@ import (
 	compaction "myai/core/domain/compaction"
 	generation "myai/core/domain/generation"
 	domainmodel "myai/core/domain/model"
+	modelroute "myai/core/domain/modelroute"
 	agentplan "myai/core/plan"
 	repository "myai/core/port/repository"
 	"myai/core/session"
@@ -153,5 +154,23 @@ func TestRecordDocumentMappersRoundTrip(t *testing.T) {
 	}
 	if got := ModelConfigDomainFromDocument(ModelConfigDocumentFromDomain(model)); !reflect.DeepEqual(got, model) {
 		t.Fatalf("model round trip mismatch: got %#v want %#v", got, model)
+	}
+
+	routeGroup := modelroute.Group{
+		ID: "coding", Name: "Coding", Enabled: true,
+		Strategy: modelroute.StrategyStaged, FallbackEnabled: true,
+		Members:        []string{"gpt-5", "claude"},
+		PlannerModelID: "gpt-5", PlannerFallbacks: []string{"claude"},
+		ExecutorModelID: "claude", ExecutorFallbacks: []string{"gpt-5"},
+		IntentModelID: "jev", IntentConfidence: 0.72,
+		IntentGroups: []modelroute.IntentGroup{{ID: "tests", Name: "Tests", Description: "Write or update tests", Examples: []string{"add unit tests"}}},
+		Rules: []modelroute.Rule{{
+			ID: "test-rule", Name: "Test work", Priority: 10, MatchMode: modelroute.RuleMatchAll,
+			TargetModelID: "claude", Conditions: []modelroute.RuleCondition{{Type: modelroute.RuleConditionIntentGroup, Value: "tests"}},
+		}},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if got := ModelRouteGroupDomainFromDocument(ModelRouteGroupDocumentFromDomain(routeGroup)); !reflect.DeepEqual(got, routeGroup) {
+		t.Fatalf("route group round trip mismatch: got %#v want %#v", got, routeGroup)
 	}
 }

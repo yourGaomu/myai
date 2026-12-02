@@ -22,6 +22,7 @@ import (
 	domainagentrun "myai/core/domain/agentrun"
 	domaininteraction "myai/core/domain/interaction"
 	domainmessage "myai/core/domain/message"
+	modelroute "myai/core/domain/modelroute"
 	agentplan "myai/core/plan"
 	agentrunport "myai/core/port/agentrun"
 	modelport "myai/core/port/model"
@@ -938,6 +939,34 @@ func TestExecutionStopsBeforeGenerationWhenInputPersistenceFails(t *testing.T) {
 				t.Fatalf("input acceptance did not receive the prepared turn: %#v", command)
 			}
 		})
+	}
+}
+
+func TestExecutionPausesWhenRouteGroupModelsAreUnavailable(t *testing.T) {
+	current := &session.Session{ID: "session-route", Model: "group/coding", CurrentPlan: &agentplan.Plan{
+		ID: "plan-route", SessionID: "session-route", Status: agentplan.StatusApproved,
+		Steps: []agentplan.Step{{ID: "step", Order: 1, Title: "Implement", Status: agentplan.StepStatusPending, MaxRetries: 3}},
+	}}
+	states := &countingPlanStates{}
+	modelCalls, recoveryCalls := 0, 0
+	generation := planGenerationFunc(func(context.Context, generationcommand.GenerationTask) (generationresult.GenerationResponse, error) {
+		modelCalls++
+		return generationresult.GenerationResponse{}, modelroute.ErrModelUnavailable
+	})
+	execution := ExecutionService{
+		Models: fakeModelProvider{}, Sessions: fakeSessionLoader{current: current},
+		Messages: fakeMessageAppender{current: current}, Generation: generation, PlanStates: states,
+		Recovery: planRecoveryFunc(func(context.Context, plancommand.RecoveryRequest) (*agentplan.Plan, error) {
+			recoveryCalls++
+			return nil, errors.New("must not replan")
+		}),
+	}
+	_, err := execution.Execute(context.Background(), plancommand.Execute{SessionID: current.ID}, nil)
+	if !errors.Is(err, modelroute.ErrModelUnavailable) || modelCalls != 1 || recoveryCalls != 0 {
+		t.Fatalf("route unavailability retried or replanned: model=%d recovery=%d err=%v", modelCalls, recoveryCalls, err)
+	}
+	if current.CurrentPlan.Status != agentplan.StatusPaused || current.CurrentPlan.Steps[0].Status != agentplan.StepStatusPending || current.CurrentPlan.Steps[0].RetryCount != 0 || current.CurrentPlan.Steps[0].LastError == "" {
+		t.Fatalf("route failure did not leave resumable paused state: %#v", current.CurrentPlan)
 	}
 }
 

@@ -498,6 +498,14 @@ func (a *Agent) handleRelayMessage(ctx context.Context, conn *websocket.Conn, me
 		return a.handleSessionPause(ctx, conn, message)
 	case protocol.TypeModelList:
 		return a.handleModelList(ctx, conn, message)
+	case protocol.TypeModelRouteGroupList:
+		return a.handleModelRouteGroupList(ctx, conn, message)
+	case protocol.TypeModelRouteGroupSave:
+		a.enqueueCatalogMutation(ctx, conn, message, a.handleModelRouteGroupSave)
+		return nil
+	case protocol.TypeModelRouteGroupDelete:
+		a.enqueueCatalogMutation(ctx, conn, message, a.handleModelRouteGroupDelete)
+		return nil
 	case protocol.TypeModelSwitch:
 		return a.handleModelSwitch(ctx, conn, message)
 	case protocol.TypeModelConfigAdd:

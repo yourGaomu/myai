@@ -22,6 +22,7 @@ import type {
   ImageModelConfigTestPayload,
   ImageModelConfigUpdatePayload,
   ImageModelSummary,
+  ModelRouteGroup,
   ModelSummary,
   Plan,
   PluginInfo,
@@ -97,6 +98,7 @@ export type SettingsContentProps = {
   modelMessageError: boolean;
   deviceID: string;
   models: ModelSummary[];
+  routeGroups: ModelRouteGroup[];
   imageModels: ImageModelSummary[];
   imageModelDefaultID: string;
   imageModelMessage: string;
@@ -123,6 +125,8 @@ export type SettingsContentProps = {
   onExecutePlan: () => void;
   onOpenPlan: () => void;
   onRefreshModels: () => void;
+  onSaveModelRouteGroup: (group: ModelRouteGroup) => void;
+  onDeleteModelRouteGroup: (id: string) => void;
   onAddModelConfig: (config: ModelConfigDraft) => void;
   onUpdateModelConfig: (config: ModelConfigDraft) => void;
   onDeleteModelConfig: (modelID: string) => void;

@@ -36,6 +36,7 @@ import (
 	generation "myai/core/domain/generation"
 	domainimagemodel "myai/core/domain/imagemodel"
 	domainmessage "myai/core/domain/message"
+	domainmodelroute "myai/core/domain/modelroute"
 	domainsubagent "myai/core/domain/subagent"
 	"myai/core/llm"
 	agentplan "myai/core/plan"
@@ -1007,14 +1008,15 @@ func (f planUpdateSinkFunc) PlanUpdated(currentPlan *agentplan.Plan) {
 func (s *ChatService) generateAssistantForSession(ctx context.Context, current *session.Session, latestInput string, title string, reason string, retrievalInfo chatretrievalresult.Context, stream llm.ChatStreamHandler, capturePlan bool, forceChatMode bool) (ChatResponse, error) {
 	// Normal chat can capture a Plan; internal continuations force Chat mode and skip Plan parsing.
 	response, err := s.dependencies.GenerationTasks.Generate(ctx, generationcommand.GenerationTask{
-		Session:       current,
-		LatestInput:   latestInput,
-		Title:         title,
-		Reason:        reason,
-		Stream:        stream,
-		CapturePlan:   capturePlan,
-		ForceChatMode: forceChatMode,
-		Internal:      reason == "recover plan",
+		Session:            current,
+		LatestInput:        latestInput,
+		Title:              title,
+		Reason:             reason,
+		Stream:             stream,
+		CapturePlan:        capturePlan,
+		ForceChatMode:      forceChatMode,
+		Internal:           reason == "recover plan",
+		RouteIntentAllowed: reason == "user request" || reason == "autonomous planning",
 	})
 
 	return ChatResponse{
@@ -1213,7 +1215,42 @@ func (s *ChatService) ListAssets(ctx context.Context, sessionID string, limit in
 }
 
 func (s *ChatService) ListModels() []llm.ModelInfo {
-	return s.dependencies.ModelQueries.ListModels().Models
+	models := append([]llm.ModelInfo(nil), s.dependencies.ModelQueries.ListModels().Models...)
+	if s.dependencies.RouteGroups == nil {
+		return models
+	}
+	groups, err := s.dependencies.RouteGroups.List(context.Background())
+	if err != nil {
+		return models
+	}
+	for _, group := range groups {
+		models = append(models, llm.ModelInfo{
+			ID: group.SelectionID(), Name: group.Name, Provider: "route group", Enabled: group.Enabled,
+			IsRouteGroup: true, RouteStrategy: string(group.Strategy),
+		})
+	}
+	return models
+}
+
+func (s *ChatService) ListModelRouteGroups(ctx context.Context) ([]domainmodelroute.Group, error) {
+	if s == nil || s.dependencies.RouteGroups == nil {
+		return nil, errors.New("route group service is unavailable")
+	}
+	return s.dependencies.RouteGroups.List(ctx)
+}
+
+func (s *ChatService) SaveModelRouteGroup(ctx context.Context, group domainmodelroute.Group) (domainmodelroute.Group, error) {
+	if s == nil || s.dependencies.RouteGroups == nil {
+		return domainmodelroute.Group{}, errors.New("route group service is unavailable")
+	}
+	return s.dependencies.RouteGroups.Save(ctx, group)
+}
+
+func (s *ChatService) DeleteModelRouteGroup(ctx context.Context, id string) error {
+	if s == nil || s.dependencies.RouteGroups == nil {
+		return errors.New("route group service is unavailable")
+	}
+	return s.dependencies.RouteGroups.Delete(ctx, id)
 }
 
 func (s *ChatService) ListSkills(ctx context.Context) ([]skill.Skill, error) {
@@ -1357,9 +1394,44 @@ func (s *ChatService) SessionPreferencesForSession(ctx context.Context, sessionI
 	}
 	modelDefaults := generation.Settings{}
 	if s.dependencies.ModelMetadata != nil {
-		info, ok := s.dependencies.ModelMetadata.GetModelInfo(current.Model)
+		modelID := current.Model
+		if groupID, isGroup := domainmodelroute.ParseSelectionID(modelID); isGroup {
+			if s.dependencies.RouteGroups == nil {
+				return SessionPreferencesView{}, fmt.Errorf("route group is unavailable: %s", groupID)
+			}
+			group, err := s.dependencies.RouteGroups.Get(ctx, groupID)
+			if err != nil {
+				return SessionPreferencesView{}, fmt.Errorf("load route group: %w", err)
+			}
+			if !group.Enabled {
+				return SessionPreferencesView{}, fmt.Errorf("route group is disabled: %s", group.Name)
+			}
+			allowed := make(map[string]bool, len(group.Members))
+			for _, memberID := range group.Members {
+				allowed[memberID] = true
+			}
+			for index := len(current.Messages) - 1; index >= 0; index-- {
+				message := current.Messages[index]
+				if message.Role == domainmessage.RoleAssistant && message.RequestContext != nil && allowed[message.RequestContext.Model] {
+					if s.dependencies.Models == nil || s.dependencies.Models.GetModel(message.RequestContext.Model) != nil {
+						modelID = message.RequestContext.Model
+						break
+					}
+				}
+			}
+			if _, stillGroup := domainmodelroute.ParseSelectionID(modelID); stillGroup {
+				modelID = ""
+				for _, memberID := range group.Members {
+					if s.dependencies.Models == nil || s.dependencies.Models.GetModel(memberID) != nil {
+						modelID = memberID
+						break
+					}
+				}
+			}
+		}
+		info, ok := s.dependencies.ModelMetadata.GetModelInfo(modelID)
 		if !ok {
-			return SessionPreferencesView{}, fmt.Errorf("model metadata not found: %s", current.Model)
+			return SessionPreferencesView{}, fmt.Errorf("model metadata not found: %s", modelID)
 		}
 		modelDefaults = info.DefaultGenerationSettings
 	}

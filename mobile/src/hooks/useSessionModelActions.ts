@@ -1,7 +1,7 @@
 import { Alert, Platform } from "react-native";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import type { GenerationSettings, ModelCapabilities, ModelSummary, RelayMessage, SessionSummary, TokenUsage } from "../protocol";
+import type { GenerationSettings, ModelCapabilities, ModelRouteGroup, ModelSummary, RelayMessage, SessionSummary, TokenUsage } from "../protocol";
 import type { PendingAction, RelayScope } from "../types/app";
 import { newRequestID } from "../utils/ids";
 import { createModelDeleteTracker, type ModelDeleteFeedback } from "../utils/modelDelete";
@@ -262,9 +262,24 @@ export function useSessionModelActions({
     modelDelete.start(modelID, sendEnvelope);
   }, [modelDelete, sendEnvelope]);
 
+  const saveModelRouteGroup = useCallback((group: ModelRouteGroup) => {
+    startPending("models");
+    if (!sendEnvelope("model_route_group_save", { request_id: newRequestID(), payload: { group } })) {
+      stopPending("models");
+    }
+  }, [sendEnvelope, startPending, stopPending]);
+
+  const deleteModelRouteGroup = useCallback((id: string) => {
+    startPending("models");
+    if (!sendEnvelope("model_route_group_delete", { request_id: newRequestID(), payload: { id } })) {
+      stopPending("models");
+    }
+  }, [sendEnvelope, startPending, stopPending]);
+
   return {
     addModelConfig,
     deleteModelConfig,
+    deleteModelRouteGroup,
     deleteSession,
     disconnectModelDelete: modelDelete.disconnect,
     handleModelDeleteMessage: modelDelete.handleMessage,
@@ -276,6 +291,7 @@ export function useSessionModelActions({
     switchModel,
     setDefaultModel,
     setModelEnabled,
+    saveModelRouteGroup,
     testModelConfig,
     updateModelConfig,
   };

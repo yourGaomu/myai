@@ -283,10 +283,16 @@ func optionalInt(value *int) int {
 }
 
 func (a *Agent) modelListPayload() protocol.ModelListResultPayload {
-	return protocol.ModelListResultPayload{
+	payload := protocol.ModelListResultPayload{
 		CurrentModelID: a.chatService.CurrentModelID(),
 		Models:         modelSummaries(a.chatService.ListModels()),
 	}
+	if facade, ok := a.chatService.(ModelRouteGroupFacade); ok {
+		if groups, err := facade.ListModelRouteGroups(context.Background()); err == nil {
+			payload.RouteGroups = routeGroupSummaries(groups)
+		}
+	}
+	return payload
 }
 
 func (a *Agent) handleModelConfigAdd(ctx context.Context, conn *websocket.Conn, message protocol.Message) error {

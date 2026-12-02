@@ -49,7 +49,7 @@ func (e Executor) Execute(ctx context.Context, command generationcommand.ToolExe
 		// here made nested spawn_agent calls attach to the grandparent.
 		TaskID:        metadata.TaskID,
 		WorkspaceRoot: command.Session.WorkspaceRoot, SandboxID: command.Session.WorkspaceSandboxID,
-		ModelID: command.Session.Model, IsSubagent: command.Session.Kind == session.KindSubagent,
+		ModelID: effectiveToolModelID(command), IsSubagent: command.Session.Kind == session.KindSubagent,
 	})
 
 	result, err := toolservice.ExecutionService{
@@ -102,6 +102,16 @@ func (e Executor) Execute(ctx context.Context, command generationcommand.ToolExe
 		Entries:  result.Entries,
 		Assets:   result.Assets,
 	}).WithImageReads(imageReads), budgetErr
+}
+
+func effectiveToolModelID(command generationcommand.ToolExecution) string {
+	if modelID := strings.TrimSpace(command.ModelID); modelID != "" {
+		return modelID
+	}
+	if command.Session == nil {
+		return ""
+	}
+	return command.Session.Model
 }
 
 type builtinInvoker struct{}

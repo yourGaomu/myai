@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +11,10 @@ import (
 	chatcontextport "myai/core/application/chat/context/port"
 	generationcommand "myai/core/application/chat/generation/command"
 	"myai/core/contextmgr"
+	domaingeneration "myai/core/domain/generation"
 	domainmessage "myai/core/domain/message"
+	routegroup "myai/core/domain/modelroute"
+	corellm "myai/core/llm"
 	modelport "myai/core/port/model"
 )
 
@@ -140,11 +144,9 @@ func quarantineInvalidToolExchanges(snapshot *contextmgr.Snapshot) error {
 	return nil
 }
 
-func (s AgentLoopService) generateSample(ctx context.Context, command generationcommand.Run, tools []modelport.Tool, images *turnImages, retried *bool) (modelport.ChatResult, contextmgr.Snapshot, error) {
-	budget, err := requestBudget(command, tools)
-	if err != nil {
-		return modelport.ChatResult{}, contextmgr.Snapshot{}, err
-	}
+const maxRouteFallbacksPerRun = 2
+
+func (s AgentLoopService) generateSample(ctx context.Context, command *generationcommand.Run, tools []modelport.Tool, images *turnImages, retried *bool) (modelport.ChatResult, contextmgr.Snapshot, error) {
 	images.replayReads = false
 	for _, tool := range s.toolsForSession(command.Session, command.ForceChatMode) {
 		if tool.IsBuiltinAssetReader() {
@@ -157,7 +159,7 @@ func (s AgentLoopService) generateSample(ctx context.Context, command generation
 		if _, err := s.appendPlanContext(ctx, command.Session, command.Session.Messages); err != nil {
 			return modelport.GenerateRequest{}, contextmgr.Snapshot{}, 0, err
 		}
-		snapshot, err := s.prepareSnapshot(ctx, command, budget)
+		snapshot, err := s.prepareSnapshot(ctx, *command, budget)
 		if err != nil {
 			return modelport.GenerateRequest{}, snapshot, 0, err
 		}
@@ -165,6 +167,14 @@ func (s AgentLoopService) generateSample(ctx context.Context, command generation
 			budget.WindowTokens = min(budget.WindowTokens, snapshot.Info.WindowK*1000)
 		}
 		request := modelport.GenerateRequest{Messages: snapshot.Messages, Tools: tools, Stream: command.Stream, Settings: command.Settings}
+		if command.EnableRouteFallback {
+			imageCandidates, _ := images.imageCandidates(snapshot.Messages, command.Session.Messages)
+			if len(imageCandidates) > 0 {
+				if support, ok := command.Model.(modelport.ImageInputSupport); !ok || !support.SupportsImageInput() {
+					return modelport.GenerateRequest{}, snapshot, 0, modelport.ErrImageInputUnsupported
+				}
+			}
+		}
 		imageTokens, err := s.addRequestImages(ctx, command.Session.ID, command.Model, images, snapshot, command.Session.Messages, budget, &request)
 		if err == nil {
 			effectiveBudget = budget
@@ -176,16 +186,79 @@ func (s AgentLoopService) generateSample(ctx context.Context, command generation
 		if err == nil {
 			message := domainmessage.Assistant(result.Content, result.Reasoning, result.ToolCalls)
 			message.ImageReceipts = images.projected
-			message.RequestContext = estimateRequestContext(command.Session.Model, effectiveBudget, request, imageTokens)
+			modelID := strings.TrimSpace(command.EffectiveModelID)
+			if modelID == "" {
+				modelID = command.Session.Model
+			}
+			message.RequestContext = estimateRequestContext(modelID, effectiveBudget, request, imageTokens)
 			result.Message = &message
 		}
 		return result, err
 	}
-	request, snapshot, imageTokens, err := build(budget)
-	if err != nil {
-		return modelport.ChatResult{}, snapshot, err
+	start := command.RouteCandidateIndex
+	if start < 0 || start >= len(command.RouteCandidates) {
+		start = 0
 	}
-	result, err := generate(request, imageTokens)
+	fallbacks := command.RouteFallbacks
+	var result modelport.ChatResult
+	var snapshot contextmgr.Snapshot
+	var request modelport.GenerateRequest
+	var imageTokens int
+	var err error
+	var budget contextmgr.RequestBudget
+	for index := start; ; index++ {
+		if len(command.RouteCandidates) > 0 {
+			if index >= len(command.RouteCandidates) {
+				return result, snapshot, err
+			}
+			candidate := command.RouteCandidates[index]
+			command.Model = candidate.Model
+			command.EffectiveModelID = candidate.ID
+			command.RouteCandidateIndex = index
+			command.ModelWindowTokens = candidate.WindowTokens
+			if index > start {
+				if settings, settingsErr := domaingeneration.Resolve(candidate.DefaultSettings, command.Session.GenerationSettings); settingsErr == nil {
+					command.Settings = settings
+				}
+			}
+		}
+		var budgetErr error
+		budget, budgetErr = requestBudget(*command, tools)
+		if budgetErr != nil {
+			return modelport.ChatResult{}, contextmgr.Snapshot{}, budgetErr
+		}
+		request, snapshot, imageTokens, err = build(budget)
+		if err != nil {
+			if command.EnableRouteFallback && len(command.RouteCandidates) > 0 &&
+				errors.Is(err, modelport.ErrImageInputUnsupported) && fallbacks < maxRouteFallbacksPerRun && index+1 < len(command.RouteCandidates) {
+				fallbacks++
+				command.RouteFallbacks = fallbacks
+				continue
+			}
+			if command.IsRouteGroup && errors.Is(err, modelport.ErrImageInputUnsupported) {
+				return modelport.ChatResult{}, snapshot, errors.Join(routegroup.ErrModelUnavailable, err)
+			}
+			return modelport.ChatResult{}, snapshot, err
+		}
+		streamed := false
+		request.Stream = routeTrackedStream(command.Stream, &streamed)
+		result, err = generate(request, imageTokens)
+		if err == nil {
+			return result, snapshot, nil
+		}
+		if result.Content != "" || result.Reasoning != "" || len(result.ToolCalls) > 0 {
+			streamed = true
+		}
+		fallbackEligible := corellm.IsTransient(err) || errors.Is(err, modelport.ErrImageInputRejected) || errors.Is(err, modelport.ErrImageInputUnsupported)
+		if !command.EnableRouteFallback || len(command.RouteCandidates) == 0 || !fallbackEligible || streamed || fallbacks >= maxRouteFallbacksPerRun {
+			if command.IsRouteGroup && fallbackEligible {
+				err = errors.Join(routegroup.ErrModelUnavailable, err)
+			}
+			break
+		}
+		fallbacks++
+		command.RouteFallbacks = fallbacks
+	}
 	if !modelport.IsContextWindowExceeded(err) || retried == nil || *retried {
 		return result, snapshot, err
 	}
@@ -198,15 +271,56 @@ func (s AgentLoopService) generateSample(ctx context.Context, command generation
 	// snapshot and reuse any bytes already verified during this turn.
 	requestTokens := contextmgr.EstimateMessagesTokens(request.Messages) + imageTokens
 	budget.WindowTokens = min(budget.WindowTokens*3/4, budget.ReservedTokens()+max(256, requestTokens/2))
-	retry, rebuilt, retryImageTokens, compactErr := build(budget)
+	retryBudget, budgetErr := requestBudget(*command, tools)
+	if budgetErr != nil {
+		return result, snapshot, budgetErr
+	}
+	retryBudget.WindowTokens = min(retryBudget.WindowTokens, budget.WindowTokens)
+	retry, rebuilt, retryImageTokens, compactErr := build(retryBudget)
 	if compactErr != nil {
 		return result, snapshot, fmt.Errorf("model context overflow; recovery compaction failed: %w", compactErr)
 	}
 	if contextmgr.EstimateMessagesTokens(retry.Messages)+retryImageTokens >= requestTokens {
 		return result, snapshot, err
 	}
+	retry.Stream = command.Stream
 	result, err = generate(retry, retryImageTokens)
 	return result, rebuilt, err
+}
+
+func routeTrackedStream(stream modelport.ChatStreamHandler, emitted *bool) modelport.ChatStreamHandler {
+	tracked := stream
+	originalReasoning, originalAnswer := stream.OnReasoning, stream.OnAnswer
+	originalTool, originalToolEvent := stream.OnToolCall, stream.OnToolCallEvent
+	tracked.OnReasoning = func(text string) {
+		if strings.TrimSpace(text) != "" {
+			*emitted = true
+		}
+		if originalReasoning != nil {
+			originalReasoning(text)
+		}
+	}
+	tracked.OnAnswer = func(text string) {
+		if strings.TrimSpace(text) != "" {
+			*emitted = true
+		}
+		if originalAnswer != nil {
+			originalAnswer(text)
+		}
+	}
+	tracked.OnToolCall = func(name, arguments string) {
+		*emitted = true
+		if originalTool != nil {
+			originalTool(name, arguments)
+		}
+	}
+	tracked.OnToolCallEvent = func(event modelport.ToolCallEvent) {
+		*emitted = true
+		if originalToolEvent != nil {
+			originalToolEvent(event)
+		}
+	}
+	return tracked
 }
 
 func estimateRequestContext(model string, budget contextmgr.RequestBudget, request modelport.GenerateRequest, imageTokens int) *domainmessage.RequestContext {

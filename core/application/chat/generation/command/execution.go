@@ -25,6 +25,7 @@ type PersistUserMessage struct {
 
 type ToolExecution struct {
 	Session          *session.Session
+	ModelID          string
 	Calls            []domainmessage.ToolCall
 	Stream           modelport.ChatStreamHandler
 	RequestID        string

@@ -21,4 +21,6 @@ type ModelInfo struct {
 	MaxOutputTokens           int
 	Capabilities              domainmodel.ModelCapabilities
 	DefaultGenerationSettings generation.Settings
+	IsRouteGroup              bool
+	RouteStrategy             string
 }

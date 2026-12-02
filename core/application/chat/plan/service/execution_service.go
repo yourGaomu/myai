@@ -26,6 +26,7 @@ import (
 	messagecommand "myai/core/application/session/message/command"
 	domainagentrun "myai/core/domain/agentrun"
 	domainmessage "myai/core/domain/message"
+	modelroute "myai/core/domain/modelroute"
 	domaintool "myai/core/domain/tool"
 	agentplan "myai/core/plan"
 	modelport "myai/core/port/model"
@@ -224,6 +225,13 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 			continue
 		}
 		index := firstFailure.Index
+		if errors.Is(firstFailure.Err, modelroute.ErrModelUnavailable) || errors.Is(firstFailure.Err, modelroute.ErrRouteConfiguration) {
+			currentPlan = s.State.MarkModelUnavailable(currentPlan, index, firstFailure.Err.Error())
+			if _, saveErr := s.savePlanState(ctx, current, currentPlan, updates); saveErr != nil {
+				return planresult.Execution{}, errors.Join(firstFailure.Err, fmt.Errorf("save paused plan state: %w", saveErr))
+			}
+			return planresult.Execution{}, firstFailure.Err
+		}
 		if failureCount > 1 {
 			if errors.Is(firstFailure.Err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
 				// Cancellation is a resumable pause, even when several parallel

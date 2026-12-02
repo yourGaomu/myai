@@ -13,6 +13,7 @@ import (
 	chatretrievalapi "myai/core/application/chat/retrieval/api"
 	imagemodelapi "myai/core/application/imagemodel/api"
 	modelapi "myai/core/application/model/api"
+	routegroupapi "myai/core/application/modelroute/api"
 	bootstrapapi "myai/core/application/session/bootstrap/api"
 	currentapi "myai/core/application/session/current/api"
 	lifecycleapi "myai/core/application/session/lifecycle/api"
@@ -63,6 +64,7 @@ type ChatDependencies struct {
 	SessionBootstrap bootstrapapi.Service
 
 	ModelConfig         modelapi.ConfigService
+	RouteGroups         routegroupapi.Service
 	ImageModels         imagemodelport.Registry
 	ImageModelConfig    imagemodelapi.ConfigService
 	ModelQueries        modelapi.QueryService
