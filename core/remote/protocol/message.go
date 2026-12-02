@@ -89,6 +89,11 @@ const (
 	TypeModelConfigEnabledSet            MessageType = "model_config_enabled_set"
 	TypeModelConfigDefaultSet            MessageType = "model_config_default_set"
 	TypeModelConfigMutationResult        MessageType = "model_config_mutation_result"
+	TypeModelRouteGroupList              MessageType = "model_route_group_list"
+	TypeModelRouteGroupListResult        MessageType = "model_route_group_list_result"
+	TypeModelRouteGroupSave              MessageType = "model_route_group_save"
+	TypeModelRouteGroupDelete            MessageType = "model_route_group_delete"
+	TypeModelRouteGroupMutationResult    MessageType = "model_route_group_mutation_result"
 	TypeImageModelList                   MessageType = "image_model_list"
 	TypeImageModelListResult             MessageType = "image_model_list_result"
 	TypeImageModelConfigAdd              MessageType = "image_model_config_add"
@@ -939,6 +944,8 @@ type ModelSummary struct {
 	IsDefault           bool               `json:"is_default"`
 	Defaults            GenerationSettings `json:"defaults,omitempty"`
 	Capabilities        ModelCapabilities  `json:"capabilities,omitempty"`
+	IsRouteGroup        bool               `json:"is_route_group,omitempty"`
+	RouteStrategy       string             `json:"route_strategy,omitempty"`
 }
 
 type ModelCapabilities struct {
@@ -950,11 +957,70 @@ type ModelCapabilities struct {
 	ReasoningParameterMapping  string   `json:"reasoning_parameter_mapping,omitempty"`
 }
 
+type ModelRouteGroup struct {
+	ID                string                  `json:"id"`
+	Name              string                  `json:"name"`
+	Enabled           bool                    `json:"enabled"`
+	Strategy          string                  `json:"strategy"`
+	FallbackEnabled   bool                    `json:"fallback_enabled"`
+	Members           []string                `json:"members"`
+	PlannerModelID    string                  `json:"planner_model_id,omitempty"`
+	PlannerFallbacks  []string                `json:"planner_fallbacks,omitempty"`
+	ExecutorModelID   string                  `json:"executor_model_id,omitempty"`
+	ExecutorFallbacks []string                `json:"executor_fallbacks,omitempty"`
+	IntentModelID     string                  `json:"intent_model_id,omitempty"`
+	IntentConfidence  float64                 `json:"intent_confidence,omitempty"`
+	IntentGroups      []ModelRouteIntentGroup `json:"intent_groups,omitempty"`
+	Rules             []ModelRouteRule        `json:"rules,omitempty"`
+}
+
+type ModelRouteIntentGroup struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Examples    []string `json:"examples,omitempty"`
+}
+
+type ModelRouteRule struct {
+	ID            string                    `json:"id"`
+	Name          string                    `json:"name"`
+	Priority      int                       `json:"priority"`
+	MatchMode     string                    `json:"match_mode"`
+	TargetModelID string                    `json:"target_model_id"`
+	Conditions    []ModelRouteRuleCondition `json:"conditions"`
+}
+
+type ModelRouteRuleCondition struct {
+	Type  string `json:"type"`
+	Value string `json:"value,omitempty"`
+}
+
+type ModelRouteGroupListResultPayload struct {
+	Groups []ModelRouteGroup `json:"groups"`
+}
+
+type ModelRouteGroupSavePayload struct {
+	Group ModelRouteGroup `json:"group"`
+}
+
+type ModelRouteGroupDeletePayload struct {
+	ID string `json:"id"`
+}
+
+type ModelRouteGroupMutationResultPayload struct {
+	Group     *ModelRouteGroup  `json:"group,omitempty"`
+	DeletedID string            `json:"deleted_id,omitempty"`
+	Groups    []ModelRouteGroup `json:"groups"`
+	Models    []ModelSummary    `json:"models"`
+	Message   string            `json:"message,omitempty"`
+}
+
 type ModelListPayload struct{}
 
 type ModelListResultPayload struct {
-	CurrentModelID string         `json:"current_model_id"`
-	Models         []ModelSummary `json:"models"`
+	CurrentModelID string            `json:"current_model_id"`
+	Models         []ModelSummary    `json:"models"`
+	RouteGroups    []ModelRouteGroup `json:"route_groups,omitempty"`
 }
 
 type ModelSwitchPayload struct {

@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	generation "myai/core/domain/generation"
+	modelroute "myai/core/domain/modelroute"
 	modelport "myai/core/port/model"
+	routegroupport "myai/core/port/modelroute"
 	"myai/core/session"
 )
 
@@ -49,6 +51,30 @@ func TestSettingsServiceSwitchModelRejectsMissingModel(t *testing.T) {
 	})
 	if err == nil || err.Error() != "model not found: missing" {
 		t.Fatalf("expected missing model error, got %v", err)
+	}
+}
+
+func TestSettingsServiceCanSelectEnabledRouteGroup(t *testing.T) {
+	memory := settingsMemory("session-1")
+	groups := fakeSettingsRouteGroups{"coding": {ID: "coding", Name: "Coding", Enabled: true, Members: []string{"gpt-5"}}}
+	current, err := (SettingsService{Memory: memory, Models: fakeSettingsModelRegistry{}, RouteGroups: groups}).SwitchModel(context.Background(), SwitchModelCommand{
+		SessionID: "session-1", ModelID: "group/coding",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Model != "group/coding" || memory.sessions["session-1"].Model != "group/coding" {
+		t.Fatalf("route group selection was not persisted: current=%#v memory=%#v", current, memory.sessions["session-1"])
+	}
+}
+
+func TestSettingsServiceRejectsDisabledRouteGroup(t *testing.T) {
+	groups := fakeSettingsRouteGroups{"coding": {ID: "coding", Name: "Coding", Enabled: false, Members: []string{"gpt-5"}}}
+	_, err := (SettingsService{Memory: settingsMemory("session-1"), Models: fakeSettingsModelRegistry{}, RouteGroups: groups}).SwitchModel(context.Background(), SwitchModelCommand{
+		SessionID: "session-1", ModelID: "group/coding",
+	})
+	if err == nil {
+		t.Fatal("disabled route group selection was accepted")
 	}
 }
 
@@ -224,6 +250,33 @@ func (r fakeSettingsModelRegistry) GetModel(name string) modelport.ChatModelPort
 	if r.HasModel(name) {
 		return fakeSettingsModel{}
 	}
+	return nil
+}
+
+type fakeSettingsRouteGroups map[string]modelroute.Group
+
+var _ routegroupport.Repository = fakeSettingsRouteGroups{}
+
+func (groups fakeSettingsRouteGroups) SaveGroup(_ context.Context, group modelroute.Group) error {
+	groups[group.ID] = group
+	return nil
+}
+func (groups fakeSettingsRouteGroups) GetGroup(_ context.Context, id string) (modelroute.Group, error) {
+	group, ok := groups[id]
+	if !ok {
+		return modelroute.Group{}, errors.New("route group not found")
+	}
+	return group, nil
+}
+func (groups fakeSettingsRouteGroups) ListGroups(context.Context) ([]modelroute.Group, error) {
+	result := make([]modelroute.Group, 0, len(groups))
+	for _, group := range groups {
+		result = append(result, group)
+	}
+	return result, nil
+}
+func (groups fakeSettingsRouteGroups) DeleteGroup(_ context.Context, id string) error {
+	delete(groups, id)
 	return nil
 }
 

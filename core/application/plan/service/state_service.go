@@ -118,6 +118,26 @@ func (StateService) MarkCanceled(currentPlan *agentplan.Plan) *agentplan.Plan {
 	return currentPlan
 }
 
+// MarkModelUnavailable pauses the plan at a safe generation boundary. A
+// running step returns to pending without consuming step retries.
+func (StateService) MarkModelUnavailable(currentPlan *agentplan.Plan, index int, cause string) *agentplan.Plan {
+	currentPlan = agentplan.Clone(currentPlan)
+	if currentPlan == nil {
+		return nil
+	}
+	currentPlan.Status = agentplan.StatusPaused
+	for stepIndex := range currentPlan.Steps {
+		if currentPlan.Steps[stepIndex].Status == agentplan.StepStatusRunning {
+			currentPlan.Steps[stepIndex].Status = agentplan.StepStatusPending
+			currentPlan.Steps[stepIndex].CompletedAt = nil
+		}
+	}
+	if hasStep(currentPlan, index) {
+		currentPlan.Steps[index].LastError = strings.TrimSpace(cause)
+	}
+	return currentPlan
+}
+
 func (StateService) MarkDone(currentPlan *agentplan.Plan) *agentplan.Plan {
 	currentPlan = agentplan.Clone(currentPlan)
 	if currentPlan == nil {

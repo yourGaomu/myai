@@ -308,6 +308,8 @@ func modelSummaries(models []llm.ModelInfo) []protocol.ModelSummary {
 			MaxOutputTokens:     model.MaxOutputTokens,
 			Defaults:            generationSettingsPayload(model.DefaultGenerationSettings),
 			Capabilities:        modelCapabilitiesPayload(model.Capabilities),
+			IsRouteGroup:        model.IsRouteGroup,
+			RouteStrategy:       model.RouteStrategy,
 		})
 	}
 	return summaries

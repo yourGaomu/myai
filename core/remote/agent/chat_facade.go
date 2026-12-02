@@ -10,6 +10,7 @@ import (
 	sessionresult "myai/core/application/session/result"
 	"myai/core/domain/generation"
 	domainimagemodel "myai/core/domain/imagemodel"
+	modelroute "myai/core/domain/modelroute"
 	"myai/core/llm"
 	agentplan "myai/core/plan"
 	"myai/core/service"
@@ -94,4 +95,10 @@ type ChatFacade interface {
 	SessionSettingsFacade
 	CurrentSessionFacade
 	CatalogFacade
+}
+
+type ModelRouteGroupFacade interface {
+	ListModelRouteGroups(ctx context.Context) ([]modelroute.Group, error)
+	SaveModelRouteGroup(ctx context.Context, group modelroute.Group) (modelroute.Group, error)
+	DeleteModelRouteGroup(ctx context.Context, id string) error
 }

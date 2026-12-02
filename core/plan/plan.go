@@ -19,6 +19,7 @@ const (
 	StatusDone     = "done"
 	StatusFailed   = "failed"
 	StatusCanceled = "canceled"
+	StatusPaused   = "paused"
 
 	StepStatusPending = "pending"
 	StepStatusRunning = "running"
@@ -82,7 +83,7 @@ func NewDraft(sessionID string, goal string, content string, now time.Time) *Pla
 
 func IsExecutableStatus(status string) bool {
 	switch status {
-	case StatusDraft, StatusApproved, StatusRunning, StatusFailed, StatusCanceled:
+	case StatusDraft, StatusApproved, StatusRunning, StatusFailed, StatusCanceled, StatusPaused:
 		return true
 	default:
 		return false

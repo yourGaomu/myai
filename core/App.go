@@ -85,6 +85,8 @@ import (
 	memoryretrievalservice "myai/core/application/memory/retrieval/service"
 	modelcommand "myai/core/application/model/command"
 	modelservice "myai/core/application/model/service"
+	modelrouteapi "myai/core/application/modelroute/api"
+	modelrouteservice "myai/core/application/modelroute/service"
 	sessionloadservice "myai/core/application/session/load/service"
 	sessionpersistenceservice "myai/core/application/session/persistence/service"
 	subagentapi "myai/core/application/subagent/api"
@@ -109,6 +111,7 @@ import (
 	knowledgeport "myai/core/port/knowledge"
 	documentprocessorport "myai/core/port/knowledge/documentprocessor"
 	memoryport "myai/core/port/memory"
+	modelrouteport "myai/core/port/modelroute"
 	persistenceport "myai/core/port/persistence"
 	sandboxport "myai/core/port/sandbox"
 	subagentport "myai/core/port/subagent"
@@ -855,7 +858,13 @@ func (app *Application) InitChatService() {
 		}
 		intentRepository = mongoStore
 	}
-	intentController, err := service.NewIntentController(context.Background(), intentRepository, jevclient.Client{}, service.ModelAutoPlanClassifier{Models: app.client, Metadata: app.client})
+	var routeGroupService modelrouteapi.Service
+	if repository, ok := app.store.(modelrouteport.Repository); ok {
+		routeGroupService = modelrouteservice.Service{Repository: repository, Models: app.client, Metadata: app.client}
+	}
+	intentController, err := service.NewIntentController(context.Background(), intentRepository, jevclient.Client{}, service.ModelAutoPlanClassifier{
+		Models: app.client, Metadata: app.client, RouteGroups: routeGroupService,
+	})
 	if err != nil {
 		panic(fmt.Errorf("init intent controller failed: %w", err))
 	}

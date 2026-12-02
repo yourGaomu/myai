@@ -15,6 +15,7 @@ import (
 	generationresult "myai/core/application/chat/generation/result"
 	domainagentrun "myai/core/domain/agentrun"
 	domainmessage "myai/core/domain/message"
+	modelroute "myai/core/domain/modelroute"
 	agentplan "myai/core/plan"
 	modelport "myai/core/port/model"
 	sessionport "myai/core/port/session"
@@ -130,6 +131,8 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 	response, resultErr = s.Generator.Generate(ctx, generationcommand.AssistantGeneration{
 		Session: command.Session, LatestInput: command.LatestInput, RequestID: requestID,
 		Stream: stream, CapturePlan: command.CapturePlan, ForceChatMode: command.ForceChatMode, Internal: command.Internal,
+		RouteRole:          routeRoleForTask(command.Reason, command.Session, command.ForceChatMode),
+		RouteIntentAllowed: command.RouteIntentAllowed,
 	})
 	response.RunID = runID
 	if resultErr == nil || response.Result.Content != "" {
@@ -150,6 +153,20 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 		s.recordCapturedPlan(context.WithoutCancel(ctx), runID, response.Plan, command.Reason, command.Stream)
 	}
 	return response, resultErr
+}
+
+func routeRoleForTask(reason string, current *session.Session, forceChatMode bool) modelroute.Role {
+	switch strings.TrimSpace(reason) {
+	case "autonomous planning", "recover plan":
+		return modelroute.RolePlanner
+	case "execute plan step":
+		return modelroute.RoleExecutor
+	default:
+		if !forceChatMode && current != nil && session.NormalizeAgentMode(current.AgentMode) == session.AgentModePlan {
+			return modelroute.RolePlanner
+		}
+		return ""
+	}
 }
 
 func runKind(reason string, current *session.Session, forceChatMode bool) domainagentrun.Kind {

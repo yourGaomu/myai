@@ -74,6 +74,11 @@ export type MessageType =
   | "model_config_enabled_set"
   | "model_config_default_set"
   | "model_config_mutation_result"
+  | "model_route_group_list"
+  | "model_route_group_list_result"
+  | "model_route_group_save"
+  | "model_route_group_delete"
+  | "model_route_group_mutation_result"
   | "image_model_list"
   | "image_model_list_result"
   | "image_model_config_add"
@@ -987,11 +992,46 @@ export type ModelSummary = {
   is_default?: boolean;
   defaults?: GenerationSettings;
   capabilities?: ModelCapabilities;
+  is_route_group?: boolean;
+  route_strategy?: string;
+};
+
+export type ModelRouteGroup = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  strategy: "per_turn_fixed" | "session_preferred" | "staged";
+  fallback_enabled: boolean;
+  members: string[];
+  planner_model_id?: string;
+  planner_fallbacks?: string[];
+  executor_model_id?: string;
+  executor_fallbacks?: string[];
+  intent_model_id?: string;
+  intent_confidence?: number;
+  intent_groups?: ModelRouteIntentGroup[];
+  rules?: ModelRouteRule[];
+};
+
+export type ModelRouteIntentGroup = { id: string; name: string; description?: string; examples?: string[] };
+export type ModelRouteRuleCondition = { type: "image" | "input_tokens_gte" | "input_tokens_lte" | "agent_mode" | "intent_group"; value?: string };
+export type ModelRouteRule = { id: string; name: string; priority: number; match_mode: "all" | "any"; target_model_id: string; conditions: ModelRouteRuleCondition[] };
+
+export type ModelRouteGroupListResultPayload = { groups?: ModelRouteGroup[] };
+export type ModelRouteGroupSavePayload = { group: ModelRouteGroup };
+export type ModelRouteGroupDeletePayload = { id: string };
+export type ModelRouteGroupMutationResultPayload = {
+  group?: ModelRouteGroup;
+  deleted_id?: string;
+  groups?: ModelRouteGroup[];
+  models?: ModelSummary[];
+  message?: string;
 };
 
 export type ModelListResultPayload = {
   current_model_id?: string;
   models?: ModelSummary[];
+  route_groups?: ModelRouteGroup[];
 };
 
 export type ModelSwitchPayload = {

@@ -43,6 +43,8 @@ import type {
   ModelConfigAddResultPayload,
   ModelConfigMutationResultPayload,
   ModelConfigTestResultPayload,
+  ModelRouteGroupListResultPayload,
+  ModelRouteGroupMutationResultPayload,
   ModelSwitchResultPayload,
   PluginListResultPayload,
   PluginMutationResultPayload,
@@ -143,6 +145,8 @@ type Args = {
   applyAIMemoryDreamResult: (payload?: AIMemoryDreamResultPayload) => void;
   applyAIMemoryError: (message: string) => void;
   applyModelList: (payload?: ModelListResultPayload) => void;
+  applyModelRouteGroupList: (payload?: ModelRouteGroupListResultPayload) => void;
+  applyModelRouteGroupMutation: (payload?: ModelRouteGroupMutationResultPayload) => void;
   applyModelConfigAdd: (payload?: ModelConfigAddResultPayload) => void;
   applyModelConfigTest: (payload?: ModelConfigTestResultPayload) => void;
   applyModelConfigMutation: (payload?: ModelConfigMutationResultPayload) => void;
@@ -297,6 +301,8 @@ export function useRemoteMessageHandler({
   applyAIMemoryDreamResult,
   applyAIMemoryError,
   applyModelList,
+  applyModelRouteGroupList,
+  applyModelRouteGroupMutation,
   applyModelConfigAdd,
   applyModelConfigTest,
   applyModelConfigMutation,
@@ -973,6 +979,14 @@ export function useRemoteMessageHandler({
         case "model_list_result":
           stopPending("models");
           applyModelList(message.payload as ModelListResultPayload | undefined);
+          break;
+        case "model_route_group_list_result":
+          stopPending("models");
+          applyModelRouteGroupList(message.payload as ModelRouteGroupListResultPayload | undefined);
+          break;
+        case "model_route_group_mutation_result":
+          stopPending("models");
+          applyModelRouteGroupMutation(message.payload as ModelRouteGroupMutationResultPayload | undefined);
           break;
         case "model_switch_result":
           stopPending("models");

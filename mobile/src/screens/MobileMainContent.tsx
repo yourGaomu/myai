@@ -93,6 +93,9 @@ export function MobileMainContent({
           onExecutePlan={settings.onExecutePlan}
           onOpenPlan={settings.onOpenPlan}
           onRefreshModels={settings.onRefreshModels}
+          routeGroups={settings.routeGroups}
+          onSaveModelRouteGroup={settings.onSaveModelRouteGroup}
+          onDeleteModelRouteGroup={settings.onDeleteModelRouteGroup}
           onAddModelConfig={settings.onAddModelConfig}
           onUpdateModelConfig={settings.onUpdateModelConfig}
           onDeleteModelConfig={settings.onDeleteModelConfig}
