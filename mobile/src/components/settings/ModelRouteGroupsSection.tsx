@@ -26,6 +26,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
   const { palette } = useAppTheme();
   const styles = useThemedStyles(makeStyles);
   const concreteModels = useMemo(() => models.filter((model) => !model.is_route_group), [models]);
+  const [formOpen, setFormOpen] = useState(false);
   const [editingID, setEditingID] = useState("");
   const [id, setID] = useState("");
   const [name, setName] = useState("");
@@ -51,6 +52,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
   const [ruleConditionValue, setRuleConditionValue] = useState("true");
 
   const reset = () => {
+    setFormOpen(false);
     setEditingID(""); setID(""); setName(""); setMembers([]);
     setStrategy("per_turn_fixed"); setFallbackEnabled(true); setEnabled(true);
     setPlannerModelID(""); setPlannerFallbacks([]); setExecutorModelID(""); setExecutorFallbacks([]);
@@ -60,6 +62,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
     setRuleConditionType("image"); setRuleConditionValue("true");
   };
   const edit = (group: ModelRouteGroup) => {
+    setFormOpen(true);
     setEditingID(group.id); setID(group.id); setName(group.name);
     setMembers([...group.members]); setStrategy(group.strategy);
     setFallbackEnabled(group.fallback_enabled); setEnabled(group.enabled);
@@ -67,6 +70,10 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
     setExecutorModelID(group.executor_model_id || ""); setExecutorFallbacks([...(group.executor_fallbacks || [])]);
     setIntentModelID(group.intent_model_id || ""); setIntentConfidence(String(group.intent_confidence ?? 0.65));
     setIntentGroups([...(group.intent_groups || [])]); setRules([...(group.rules || [])]);
+  };
+  const startNew = () => {
+    reset();
+    setFormOpen(true);
   };
   const toggleMember = (modelID: string) => {
     if (members.includes(modelID)) {
@@ -144,7 +151,12 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
   return (
     <View style={styles.root}>
       <View style={styles.intro}>
-        <Text style={styles.title}>模型路由组</Text>
+        <View style={styles.introHeader}>
+          <Text style={styles.title}>模型路由组</Text>
+          <Pressable accessibilityRole="button" onPress={formOpen ? reset : startNew} style={styles.secondary}>
+            <Text style={styles.actionText}>{formOpen ? "收起" : "新建路由组"}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.note}>把多个已配置模型组合成一个会话可选项。成员顺序决定首选和备用顺序。</Text>
       </View>
       {groups.map((group) => (
@@ -164,7 +176,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
           <Text style={styles.memberSummary}>{group.members.map((memberID, index) => `${index + 1}. ${concreteModels.find((model) => model.id === memberID)?.name || memberID}`).join("  →  ")}</Text>
         </View>
       ))}
-      <View style={styles.card}>
+      {formOpen ? <View style={styles.card}>
         <Text style={styles.title}>{editingID ? "编辑路由组" : "新建路由组"}</Text>
         <TextInput accessibilityLabel="路由组 ID" autoCapitalize="none" autoCorrect={false} editable={!editingID} onChangeText={setID} placeholder="ID，例如 coding" placeholderTextColor={palette.ink4} style={styles.input} value={id} />
         <TextInput accessibilityLabel="路由组名称" onChangeText={setName} placeholder="名称，例如 日常开发" placeholderTextColor={palette.ink4} style={styles.input} value={name} />
@@ -329,7 +341,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
             <ButtonContent color={palette.inkInverse} loading={pending} text={editingID ? "保存路由组" : "创建路由组"} />
           </Pressable>
         </View>
-      </View>
+      </View> : null}
     </View>
   );
 }
@@ -352,8 +364,9 @@ const makeStyles = ({ palette }: ReturnType<typeof useAppTheme>) => StyleSheet.c
   order: { color: palette.ink3, fontSize: font.caption, width: 18 },
   reorder: { flexDirection: "row" },
   iconButton: { alignItems: "center", borderRadius: radius.sm, justifyContent: "center", minHeight: 34, minWidth: 34 },
-  options: { flexDirection: "row", gap: 8 },
-  option: { backgroundColor: palette.well, borderColor: palette.hairline, borderRadius: radius.md, borderWidth: 1, flex: 1, padding: 10 },
+  introHeader: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
+  options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  option: { backgroundColor: palette.well, borderColor: palette.hairline, borderRadius: radius.md, borderWidth: 1, flexGrow: 1, minWidth: 112, padding: 10 },
   optionActive: { backgroundColor: palette.brandWash, borderColor: palette.brandDeep },
   optionText: { color: palette.ink2, fontSize: font.label, textAlign: "center" },
   optionTextActive: { color: palette.brandLight, fontWeight: weight.semibold },
