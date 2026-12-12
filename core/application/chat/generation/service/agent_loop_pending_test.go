@@ -289,31 +289,42 @@ func TestAgentLoopResumesAfterStructuredClarification(t *testing.T) {
 	}
 	tools := tool.NewRegisterTools()
 	tools.Register(local.NewReadFileToolWithWorkspace(workspace))
+	tools.Register(local.NewListFilesToolWithWorkspace(workspace))
 	tools.Register(local.NewAskUserTool())
 	for _, tt := range []struct {
-		name   string
-		answer domaininteraction.Answer
-		result string
+		name          string
+		workspaceRoot string
+		inspection    domainmessage.ToolCall
+		answer        domaininteraction.Answer
+		result        string
 	}{
 		{
-			name: "answered",
+			name:       "answered after listing the configured workspace",
+			inspection: domainmessage.ToolCall{ID: "inspect", Name: "list_files", Type: "function", Arguments: `{"path":"."}`},
 			answer: domaininteraction.Answer{Structured: map[string]domaininteraction.QuestionAnswer{
-				"style": {Selected: []string{"plain"}},
+				"project": {Selected: []string{"This workspace"}},
 			}},
-			result: `{"structured_answers":{"style":{"selected":["plain"]}}}`,
+			result: `{"structured_answers":{"project":{"selected":["This workspace"]}}}`,
 		},
-		{name: "skipped", answer: domaininteraction.Answer{Cancelled: true}, result: `{"skipped":true}`},
+		{
+			name:          "skipped after reading a file",
+			workspaceRoot: workspace,
+			inspection:    domainmessage.ToolCall{ID: "inspect", Name: "read_file", Type: "function", Arguments: `{"path":"README.md"}`},
+			answer:        domaininteraction.Answer{Cancelled: true},
+			result:        `{"skipped":true}`,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			question := fmt.Sprintf(`{"decision_impact":"high","decision_reason":"The project choice changes which files to review.","context_evidence":[{"source":"workspace","path":"README.md","tool":%q,"finding":"The workspace has a README.md."}],"title":"Confirm project","questions":[{"id":"project","prompt":"Which project should I review?","multi_select":false,"choices":[{"label":"This workspace"},{"label":"Another project"}]}]}`, tt.inspection.Name)
 			model := &pendingModel{responses: []modelport.ChatResult{
-				{ToolCalls: []domainmessage.ToolCall{{ID: "inspect", Name: "read_file", Type: "function", Arguments: `{"path":"README.md"}`}}},
-				{ToolCalls: []domainmessage.ToolCall{{ID: "clarify", Name: "ask_user", Type: "function", Arguments: `{"decision_impact":"high","decision_reason":"The visual direction changes implementation.","context_evidence":[{"source":"workspace","path":"README.md","tool":"read_file","finding":"The project overview lacks branding."}],"title":"Confirm direction","questions":[{"id":"style","prompt":"Which style?","multi_select":false,"choices":[{"label":"plain"}]}]}`}}},
+				{ToolCalls: []domainmessage.ToolCall{tt.inspection}},
+				{ToolCalls: []domainmessage.ToolCall{{ID: "clarify", Name: "ask_user", Type: "function", Arguments: question}}},
 				{Content: "Continue with the available information"},
 			}}
 			s := AgentLoopService{Contexts: pendingContextProvider{}, Tools: toolcatalog.Catalog{Tools: tools}, ToolExecutor: toolexecutor.Executor{Registry: tools}}
 			asks := 0
 			response, err := s.Run(context.Background(), generationcommand.Run{
-				Model: model, Session: &session.Session{ID: "session", WorkspaceRoot: workspace},
+				Model: model, Session: &session.Session{ID: "session", WorkspaceRoot: tt.workspaceRoot},
 				Stream: modelport.ChatStreamHandler{OnUserQuestion: func(_ context.Context, request domaininteraction.Request) (domaininteraction.Answer, error) {
 					asks++
 					if request.ToolCallID != "clarify" || len(request.Questions) != 1 {

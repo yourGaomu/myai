@@ -70,8 +70,10 @@ type WorkspaceInspectionTracker struct {
 
 func NewWorkspaceInspectionTracker(workspaceRoot string) *WorkspaceInspectionTracker {
 	root := strings.TrimSpace(workspaceRoot)
-	if absolute, err := filepath.Abs(root); err == nil {
-		root = filepath.Clean(absolute)
+	if root != "" {
+		if resolved, err := resolveInspectionRoot(root); err == nil {
+			root = resolved
+		}
 	}
 	return &WorkspaceInspectionTracker{root: root, checked: make(map[string]map[string]struct{})}
 }
@@ -88,71 +90,80 @@ func WorkspaceInspectionTrackerFrom(ctx context.Context) *WorkspaceInspectionTra
 	return tracker
 }
 
-func (tracker *WorkspaceInspectionTracker) Record(toolName, workspaceRoot, path string) {
-	if tracker == nil || (toolName != "list_files" && toolName != "read_file" && toolName != "search_files") {
+func (tracker *WorkspaceInspectionTracker) Record(toolName, workspaceRoot string, paths ...string) {
+	if tracker == nil || workspaceRoot == "" || len(paths) == 0 ||
+		(toolName != "list_files" && toolName != "read_file" && toolName != "search_files") {
 		return
 	}
-	clean, ok := normalizeInspectionPath(tracker.root, workspaceRoot, path)
-	if !ok {
+	root, err := filepath.Abs(workspaceRoot)
+	if err != nil {
 		return
 	}
 	tracker.mu.Lock()
 	defer tracker.mu.Unlock()
-	if tracker.checked[clean] == nil {
-		tracker.checked[clean] = make(map[string]struct{})
+	// Sessions without an explicit root use the tools' configured workspace.
+	// Bind to that workspace on the first inspection and keep it for this run.
+	if tracker.root == "" {
+		tracker.root = root
 	}
-	tracker.checked[clean][toolName] = struct{}{}
+	if !sameInspectionRoot(tracker.root, root) {
+		return
+	}
+	for _, path := range paths {
+		clean, ok := normalizeInspectionPath(root, path)
+		if !ok {
+			continue
+		}
+		if tracker.checked[clean] == nil {
+			tracker.checked[clean] = make(map[string]struct{})
+		}
+		tracker.checked[clean][toolName] = struct{}{}
+	}
 }
 
 func (tracker *WorkspaceInspectionTracker) HasInspection(workspaceRoot, path, toolName string) bool {
 	if tracker == nil {
 		return false
 	}
-	clean, ok := normalizeInspectionPath(tracker.root, workspaceRoot, path)
-	if !ok {
-		return false
+	root := strings.TrimSpace(workspaceRoot)
+	if root != "" {
+		var err error
+		root, err = resolveInspectionRoot(root)
+		if err != nil {
+			return false
+		}
 	}
 	tracker.mu.RLock()
 	defer tracker.mu.RUnlock()
+	if tracker.root == "" || (root != "" && !sameInspectionRoot(tracker.root, root)) {
+		return false
+	}
+	clean, ok := normalizeInspectionPath(tracker.root, path)
+	if !ok {
+		return false
+	}
 	_, ok = tracker.checked[clean][toolName]
 	return ok
 }
 
-func normalizeInspectionPath(trackerRoot, workspaceRoot, value string) (string, bool) {
-	root := strings.TrimSpace(workspaceRoot)
-	if root == "" {
-		root = trackerRoot
-	}
-	if root == "" {
-		return "", false
-	}
-	rootAbs, err := filepath.Abs(root)
+func resolveInspectionRoot(root string) (string, error) {
+	absolute, err := filepath.Abs(root)
 	if err != nil {
-		return "", false
+		return "", err
 	}
-	rootAbs = filepath.Clean(rootAbs)
-	if trackerRoot != "" {
-		trackerAbs, err := filepath.Abs(trackerRoot)
-		if err != nil {
-			return "", false
-		}
-		if relative, err := filepath.Rel(rootAbs, trackerAbs); err != nil || relative != "." {
-			return "", false
-		}
+	return filepath.EvalSymlinks(absolute)
+}
+
+func sameInspectionRoot(first, second string) bool {
+	relative, err := filepath.Rel(first, second)
+	return err == nil && relative == "."
+}
+
+func normalizeInspectionPath(root, path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
 	}
-	value = strings.TrimSpace(value)
-	if value == "" {
-		value = "."
-	}
-	joined := value
-	if !filepath.IsAbs(joined) {
-		joined = filepath.Join(rootAbs, joined)
-	}
-	joined, err = filepath.Abs(joined)
-	if err != nil {
-		return "", false
-	}
-	relative, err := filepath.Rel(rootAbs, filepath.Clean(joined))
+	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return "", false
 	}
