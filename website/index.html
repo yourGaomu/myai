@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MyAI — 把电脑里的 AI 程序员，装进口袋</title>
-  <meta name="description" content="MyAI 是一个用 Go 编写的开源 AI 编程 Agent：在电脑上读代码、改文件、跑命令；在手机上下达任务、审批权限、查看 diff、还原可恢复的文件。支持 Plan 模式、子智能体、RAG 知识库、AI 记忆、MCP 与 Skills。">
+  <meta name="description" content="MyAI 是一个开源 AI Agent：在电脑工作区读代码、改文件和运行命令，在手机下达任务、审批权限、查看 diff 或还原文件；也能通过已配置的生图模型在会话中生成图片。支持 Plan、子智能体、主动澄清、知识库、AI 记忆、MCP 与 Skills。">
   <meta name="theme-color" content="#F4F0E6">
   <meta property="og:type" content="website">
   <meta property="og:title" content="MyAI — 把电脑里的 AI 程序员，装进口袋">
-  <meta property="og:description" content="在手机上发任务和审批，在电脑上执行。试用交互演示，体验任务交付、查看 diff 和还原文件。">
+  <meta property="og:description" content="开源 AI Agent：在电脑上完成代码任务，在手机上审批与查看变更；支持生图模型和按需主动澄清。">
   <meta property="og:image" content="assets/img/mascot.png">
   <link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
 
@@ -188,7 +188,7 @@
       <div class="wrap">
         <header class="section-head">
           <p class="kicker">02 / 能力</p>
-          <h2>从改一行代码，<br>到<em>接手一个复杂任务</em>。</h2>
+          <h2>从改一行代码，<br>到<em>接手代码与创作</em>。</h2>
         </header>
 
         <div class="bento">
@@ -197,7 +197,7 @@
             <h3>在手机上管理你的工作区</h3>
             <p>配对后，手机就能续聊、切换模型与模式、预览电脑工作区里的文件。需要确认改了什么，打开「变更」直接看差异。</p>
             <ul class="chips">
-              <li>会话</li><li>文件</li><li>变更</li><li>模型</li><li>上下文</li><li>Plan</li><li>知识库</li><li>记忆</li>
+              <li>会话</li><li>文件</li><li>变更</li><li>模型</li><li>上下文</li><li>Plan</li><li>生图模型</li><li>MCP 目录</li><li>知识库</li><li>记忆</li>
             </ul>
             <div class="mini-phone" aria-hidden="true">
               <div class="mp-row"><b></b><span>server.go</span><em>M</em></div>
@@ -239,6 +239,51 @@
             <p>用基线对比查看每个文件具体改了哪些行。对可恢复的变更，可以只还原选中的文件。</p>
           </article>
 
+          <article class="card card-lg card-image">
+            <div class="card-tag mono">image · optional setup</div>
+            <h3>在会话里生成图片，也能用参考图编辑</h3>
+            <p>Agent 可调用已配置的生图模型生成图片，或用当前会话 / 工作区里的图片做参考。结果保存到工作区历史，并作为会话图片回显；手机支持预览 JPEG、PNG、GIF 与 WebP，重开会话也可查看已缓存图片。</p>
+            <div class="image-showcase" aria-label="生图模型设置和会话图片预览的界面示意">
+              <div class="image-model-panel">
+                <div class="image-panel-head"><span>生图模型</span><span class="image-ready"><i></i>已配置</span></div>
+                <div class="image-model-row"><b>OpenAI Images</b><span>参考图编辑</span></div>
+                <div class="image-model-row"><b>Gemini Native</b><span>支持参考图</span></div>
+                <div class="image-model-row"><b>Google Imagen</b><span>文生图</span></div>
+                <p>手机「设置 → 生图模型」<br>添加、测试并选择默认模型</p>
+              </div>
+              <div class="image-chat-preview">
+                <span class="image-preview-label mono">SESSION ASSET · UI MOCKUP</span>
+                <div class="image-art" aria-hidden="true">
+                  <svg viewBox="0 0 240 150" role="presentation">
+                    <defs><linearGradient id="image-sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#C9F1F8"/><stop offset="1" stop-color="#FFD84F"/></linearGradient></defs>
+                    <rect width="240" height="150" rx="14" fill="url(#image-sky)"/>
+                    <circle cx="177" cy="43" r="19" fill="#FBF9F4"/>
+                    <path d="M0 115 48 67l45 48 37-41 65 62H0Z" fill="#358B91"/>
+                    <path d="m97 114 38-41 65 62H90Z" fill="#1D5965"/>
+                    <path d="M0 131q52-24 102 0t138-2v21H0Z" fill="#1B302F"/>
+                    <path d="M22 112 48 86l25 26" fill="none" stroke="#FBF9F4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <strong>生成结果在会话中预览</strong>
+                <span>插画仅为官网界面示意</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="card card-question">
+            <div class="card-tag mono">ask_user · high-impact decisions</div>
+            <h3>关键选项先问你，不确定处不乱猜</h3>
+            <p>当重要决定无法从对话和项目上下文确认、又没有合适默认时，Agent 会给出简短选项与推荐。支持多选和自定义补充；小细节按安全默认继续。</p>
+            <div class="question-preview" aria-label="结构化需求澄清卡片示意">
+              <div class="question-preview-top"><strong>确认创作方向</strong><span>1 / 2</span></div>
+              <p>项目配色里没有说明主视觉方向，选一种风格？</p>
+              <div class="question-choice is-recommended"><i></i><span><b>清爽浅色编辑风</b><small>沿用现有页面的排版与配色</small></span><em>推荐</em></div>
+              <div class="question-choice"><i></i><span><b>高对比深色</b><small>适合突出代码和终端界面</small></span></div>
+              <div class="question-other">也可以写下你的想法…</div>
+              <div class="question-preview-bottom"><span>可采纳推荐，也可跳过本轮</span><b>确认选择</b></div>
+            </div>
+          </article>
+
           <article class="card card-lg card-ink">
             <div class="card-tag mono">rag</div>
             <h3>本地优先的知识库</h3>
@@ -261,15 +306,15 @@
               <svg viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></svg>
             </div>
             <h3>MCP · Skills · Hooks · Plugins</h3>
-            <p>用 MCP 接入自己的工具，用 Skills 沉淀操作流程。也可以通过 Hooks 和 Plugins 扩展 Agent 的运行方式。</p>
+            <p>接入兼容 MCP 服务、安装 Skills、编写 Hooks。手机端还可查看 MCP 服务状态、只读工具目录、参数和当前会话资格；HTTP MCP 信任审批只保存审批结果，不会自动连接或重载服务。</p>
           </article>
 
           <article class="card">
             <div class="card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M9 9l2 2-2 2M13 13h3"/></svg>
             </div>
-            <h3>五种模型协议</h3>
-            <p>OpenAI、Anthropic、Google、Mistral、Ollama，全部流式输出。为聊天、记忆提取分别配置模型。</p>
+            <h3>五种聊天协议 · 用量可见</h3>
+            <p>支持 OpenAI、Anthropic、Google、Mistral 与 Ollama 流式聊天。服务商回报用量时，可按轮次和会话查看输入、输出 Token 与提示缓存命中率；是否命中及上报取决于服务商。</p>
           </article>
         </div>
       </div>
@@ -520,6 +565,18 @@ npm start
           <details>
             <summary>支持哪些大模型？</summary>
             <p>支持 OpenAI Chat Completions、Anthropic Messages、Google Generative AI、Mistral Chat 与 Ollama Chat 五种协议及其流式响应，也可接入实现相应协议的服务，或通过 Ollama 使用本地模型。</p>
+          </details>
+          <details>
+            <summary>页面上的缓存命中率代表什么？</summary>
+            <p>这是模型服务商回报的提示缓存用量占比，不是 MyAI 对命中率的保证。MyAI 会尽量保持可复用请求前缀稳定，并将可用的服务商用量按轮次和会话展示；若上游没有回报相应计数，界面会显示不可用。实际缓存策略由你配置的模型服务决定。</p>
+          </details>
+          <details>
+            <summary>图片生成需要额外配置吗？</summary>
+            <p>需要在 PC Agent 侧启用至少一个生图模型。可从手机「设置 → 生图模型」添加、测试连接并选择默认模型，或用 YAML 配置。支持 OpenAI Images、Gemini Native Image 和 Google Imagen；Imagen 仅文生图，Google ADC 凭据由 Agent 运行环境提供。模型 API 的可用性和费用取决于你配置的服务商。</p>
+          </details>
+          <details>
+            <summary>Agent 会不会每个任务都先问我？</summary>
+            <p>不会。它会先查看对话和必要的项目上下文；只有尚未解决的选择会明显影响结果、猜错代价较高，而且没有合适安全默认时才发起结构化澄清。你可以选择推荐项、自定义答案或跳过本轮。</p>
           </details>
           <details>
             <summary>手机端支持哪些平台？</summary>
