@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/viper"
+	"myai/core/mcp"
 )
 
 const (
@@ -379,20 +380,30 @@ func mapMCP(v *viper.Viper) (MCPProperties, error) {
 	if err := v.UnmarshalKey("mcp.servers", &properties.Servers); err != nil {
 		return MCPProperties{}, errors.New("invalid MCP server declarations")
 	}
-	// An explicit short_links declaration (including a disabled one) wins.
-	if endpoint := strings.TrimSpace(v.GetString("short_links.mcp_url")); endpoint != "" {
-		for _, server := range properties.Servers {
-			if strings.TrimSpace(server.Name) == "short_links" {
-				return properties, nil
-			}
-		}
+	if endpoint := strings.TrimSpace(v.GetString("short_links.mcp_url")); endpoint != "" && !hasMCPServer(properties, "short_links") {
 		properties.Servers = append(properties.Servers, MCPServerProperties{
 			Name: "short_links", URL: endpoint,
 			Headers:    map[string]string{"X-API-Key": "${SHORT_LINKS_API_KEY}"},
 			Permission: "execute", TimeoutSeconds: 60,
 		})
 	}
+	if endpoint := strings.TrimSpace(os.Getenv("KNOWLEDGE_MCP_URL")); endpoint != "" && !hasMCPServer(properties, mcp.KnowledgeServerName) {
+		properties.Servers = append(properties.Servers, MCPServerProperties{
+			Name: mcp.KnowledgeServerName, URL: endpoint,
+			Headers:    map[string]string{"Authorization": "Bearer ${KNOWLEDGE_MCP_TOKEN}"},
+			Permission: "read", TimeoutSeconds: 15,
+		})
+	}
 	return properties, nil
+}
+
+func hasMCPServer(properties MCPProperties, name string) bool {
+	for _, server := range properties.Servers {
+		if strings.TrimSpace(server.Name) == name {
+			return true
+		}
+	}
+	return false
 }
 
 func pluginEnabled(v *viper.Viper) bool {

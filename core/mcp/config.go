@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	KnowledgeServerName    = "myai-knowledge"
 	defaultProtocolVersion = "2025-06-18"
 	defaultTimeout         = 30 * time.Second
 )

@@ -31,6 +31,24 @@ func (a *Agent) handleKnowledgeCatalogList(ctx context.Context, conn *websocket.
 	if err != nil {
 		return fmt.Errorf("decode knowledge catalog list failed: %w", err)
 	}
+	if remote := a.knowledgeMCP(); remote != nil {
+		if _, err := a.uploadOwner(message); err != nil {
+			return err
+		}
+		items, directory, err := remote.ListBases(ctx)
+		if err != nil {
+			return err
+		}
+		result := protocol.KnowledgeCatalogResultPayload{
+			ReadOnly: true, DocumentCatalog: directory, KnowledgeBases: make([]protocol.KnowledgeBase, 0, len(items)),
+		}
+		for _, item := range items {
+			result.KnowledgeBases = append(result.KnowledgeBases, protocol.KnowledgeBase{
+				ID: item.ID, Name: item.Name, Description: item.Description, RAGEnabled: true,
+			})
+		}
+		return a.writeRemoteMessage(conn, protocol.TypeKnowledgeCatalogListResult, message.RequestID, message.SessionID, result)
+	}
 	result, err := a.knowledgeService.ListCatalog(ctx, payload.IncludeDeleted)
 	if err != nil {
 		return err
@@ -133,6 +151,27 @@ func (a *Agent) handleKnowledgeDocumentList(ctx context.Context, conn *websocket
 	if err != nil {
 		return fmt.Errorf("decode knowledge document list failed: %w", err)
 	}
+	if remote := a.knowledgeMCP(); remote != nil {
+		settings, err := a.knowledgeSessionScope(ctx, message)
+		if err != nil {
+			return err
+		}
+		page, err := remote.ListDocuments(ctx, settings.KnowledgeBaseIDs, payload.KnowledgeBaseID, payload.Query, payload.Cursor)
+		if err != nil {
+			return err
+		}
+		result := protocol.KnowledgeDocumentListResultPayload{
+			KnowledgeBaseID: payload.KnowledgeBaseID, Cursor: payload.Cursor, NextCursor: page.NextCursor,
+			Documents: make([]protocol.KnowledgeDocument, 0, len(page.Items)),
+		}
+		for _, item := range page.Items {
+			result.Documents = append(result.Documents, protocol.KnowledgeDocument{
+				ID: item.ID, KnowledgeBaseID: payload.KnowledgeBaseID, FileName: item.Title, ContentType: item.Format,
+				Status: "ready", PublishedAt: item.PublishedAt, VersionID: item.VersionID,
+			})
+		}
+		return a.writeRemoteMessage(conn, protocol.TypeKnowledgeDocumentListResult, message.RequestID, message.SessionID, result)
+	}
 	result, err := a.knowledgeService.ListDocuments(ctx, querycommand.Documents{KnowledgeBaseID: payload.KnowledgeBaseID, IncludeDeleted: payload.IncludeDeleted})
 	if err != nil {
 		return err
@@ -214,6 +253,9 @@ func (a *Agent) handleKnowledgeProfileList(ctx context.Context, conn *websocket.
 	if err != nil {
 		return fmt.Errorf("decode knowledge profile list failed: %w", err)
 	}
+	if a.knowledgeMCP() != nil {
+		return a.writeRemoteMessage(conn, protocol.TypeKnowledgeProfileListResult, message.RequestID, message.SessionID, protocol.KnowledgeProfileListResultPayload{})
+	}
 	result, err := a.knowledgeService.ListIndexProfiles(ctx, payload.IncludeDeleted)
 	if err != nil {
 		return err
@@ -229,10 +271,18 @@ func (a *Agent) handleKnowledgeSearchPreview(ctx context.Context, conn *websocke
 	if err != nil {
 		return fmt.Errorf("decode knowledge search preview failed: %w", err)
 	}
-	result, err := a.knowledgeService.SearchKnowledge(ctx, searchcommand.Search{
+	command := searchcommand.Search{
 		Text: payload.Query, KnowledgeBaseIDs: payload.KnowledgeBaseIDs,
 		CategoryIDs: payload.CategoryIDs, TopK: payload.TopK, Strict: true,
-	})
+	}
+	if a.knowledgeMCP() != nil {
+		settings, err := a.knowledgeSessionScope(ctx, message)
+		if err != nil {
+			return err
+		}
+		command.SessionKnowledgeBaseIDs = settings.KnowledgeBaseIDs
+	}
+	result, err := a.knowledgeService.SearchKnowledge(ctx, command)
 	if err != nil {
 		return err
 	}

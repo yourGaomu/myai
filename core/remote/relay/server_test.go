@@ -841,6 +841,7 @@ func TestRelayForwardsRAGKnowledgeAndMemoryMessages(t *testing.T) {
 		{protocol.TypeKnowledgeDocumentDelete, protocol.TypeKnowledgeDocumentMutationResult},
 		{protocol.TypeKnowledgeProfileList, protocol.TypeKnowledgeProfileListResult},
 		{protocol.TypeKnowledgeSearchPreview, protocol.TypeKnowledgeSearchPreviewResult},
+		{protocol.TypeKnowledgeSourceRead, protocol.TypeKnowledgeSourceReadResult},
 		{protocol.TypeAIMemoryList, protocol.TypeAIMemoryListResult},
 		{protocol.TypeAIMemoryCreate, protocol.TypeAIMemoryMutationResult},
 		{protocol.TypeAIMemoryUpdate, protocol.TypeAIMemoryMutationResult},

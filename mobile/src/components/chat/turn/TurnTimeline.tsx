@@ -132,6 +132,7 @@ function ToolGroup({ buttonFeedback, onInspectSubagent, runID, sessionID, subage
               buttonFeedback={buttonFeedback}
               key={chunk.tool.id || `${chunk.tool.name}-${index}`}
               onInspectSubagent={onInspectSubagent}
+              sessionID={sessionID}
               task={chunk.task}
               tool={chunk.tool}
               turnRunning={turnRunning}

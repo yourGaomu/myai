@@ -6,6 +6,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	knowledgeport "myai/core/port/knowledge"
 	"myai/core/remote/protocol"
 	"myai/core/service"
 	"myai/core/session"
@@ -190,6 +191,18 @@ func (a *Agent) handleSessionRAGSet(ctx context.Context, conn *websocket.Conn, m
 	settings := session.RAGSettings{
 		Mode: session.RetrievalMode(payload.Mode), KnowledgeBaseIDs: payload.KnowledgeBaseIDs,
 		CategoryIDs: payload.CategoryIDs, TopK: payload.TopK,
+	}
+	if remote := a.knowledgeMCP(); remote != nil {
+		if _, err := a.uploadOwner(message); err != nil {
+			return &knowledgeport.RemoteKnowledgeError{Code: "access_denied"}
+		}
+		settings = session.NormalizeRAGSettings(settings)
+		if len(settings.CategoryIDs) != 0 || settings.TopK > knowledgeport.MaxKnowledgeTopK {
+			return &knowledgeport.RemoteKnowledgeError{Code: "validation_failed"}
+		}
+		if err := remote.ValidateSelected(settings.KnowledgeBaseIDs); err != nil {
+			return err
+		}
 	}
 	if err := a.chatService.SetRAGSettingsForSession(ctx, sessionID, settings); err != nil {
 		return err

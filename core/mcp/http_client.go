@@ -17,6 +17,15 @@ import (
 
 var httpEnvironmentVariable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
+type HTTPStatusError struct {
+	Method string
+	Status int
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("mcp HTTP %s returned status %d", e.Method, e.Status)
+}
+
 func (c *Client) startHTTP(ctx context.Context, endpoint string) error {
 	// Start has approved this exact endpoint and its header templates. Read
 	// the header environment values only after that approval.
@@ -97,7 +106,7 @@ func (c *Client) sendHTTP(ctx context.Context, message rpcRequest) (*rpcResponse
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("mcp HTTP %s returned status %d", message.Method, response.StatusCode)
+		return nil, &HTTPStatusError{Method: message.Method, Status: response.StatusCode}
 	}
 	if message.ID == 0 {
 		return nil, nil

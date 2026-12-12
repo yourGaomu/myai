@@ -30,6 +30,8 @@ type RetrievalHit struct {
 	DocumentID      string
 	ChunkID         string
 	DocumentVersion int64
+	VersionID       string
+	Revision        int
 	Text            string
 	SourceName      string
 	SourceLocation  string

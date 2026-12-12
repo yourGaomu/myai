@@ -41,6 +41,36 @@ func TestShortLinksMCPEnvironmentIntegration(t *testing.T) {
 	}
 }
 
+func TestKnowledgeMCPEnvironmentIntegration(t *testing.T) {
+	t.Setenv("KNOWLEDGE_MCP_URL", "https://knowledge.example.test/mcp")
+	t.Setenv("KNOWLEDGE_MCP_TOKEN", "test-token")
+	path := filepath.Join(t.TempDir(), "application.yaml")
+	if err := os.WriteFile(path, []byte("mcp:\n  servers: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	properties, err := (ViperLoader{ConfigFile: path}).Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(properties.MCP.Servers) != 1 {
+		t.Fatalf("expected one Knowledge MCP server, got %d", len(properties.MCP.Servers))
+	}
+	server := properties.MCP.Servers[0]
+	if server.Name != "myai-knowledge" || server.URL != "https://knowledge.example.test/mcp" || server.Permission != "read" || server.Required || server.TimeoutSeconds != 15 {
+		t.Fatalf("unexpected Knowledge MCP config: %#v", server)
+	}
+	if server.Headers["Authorization"] != "Bearer ${KNOWLEDGE_MCP_TOKEN}" {
+		t.Fatal("Knowledge token must remain an environment reference in config properties")
+	}
+	if err := os.WriteFile(path, []byte("mcp:\n  servers:\n    - name: myai-knowledge\n      url: https://custom.example.test/mcp\n      disabled: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	properties, err = (ViperLoader{ConfigFile: path}).Load(t.TempDir())
+	if err != nil || len(properties.MCP.Servers) != 1 || !properties.MCP.Servers[0].Disabled || properties.MCP.Servers[0].URL != "https://custom.example.test/mcp" {
+		t.Fatalf("explicit Knowledge MCP config was overridden: %#v %v", properties.MCP.Servers, err)
+	}
+}
+
 func TestViperLoaderMapsAndNormalizesProperties(t *testing.T) {
 	v := viper.New()
 	v.Set("myai.model", " gpt-test ")

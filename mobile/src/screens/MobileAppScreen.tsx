@@ -5,6 +5,7 @@ import { ActionBar } from "../components/layout/ActionBar";
 import { AppHeader, describeConnection } from "../components/layout/AppHeader";
 import { HeaderIconButton, ScreenHeader } from "../components/layout/ScreenHeader";
 import { ChatWallpaperLayer } from "../components/chat/ChatWallpaperLayer";
+import { KnowledgeCitationContext, KnowledgeCitationModal } from "../components/knowledge/KnowledgeCitation";
 import { ConfirmModal } from "../components/common/ConfirmModal";
 import { ResponsiveFormModal } from "../components/common/ResponsiveFormModal";
 import { PermissionSheet } from "../components/permissions/PermissionSheet";
@@ -14,7 +15,7 @@ import { settingsSectionTitles, type SettingsSection } from "../components/setti
 import { PairingScreen } from "../components/startup/PairingScreen";
 import { BottomDock } from "../components/layout/BottomDock";
 import { SideDrawer } from "../components/navigation/SideDrawer";
-import type { ChangeEntry, RelayMessage } from "../protocol";
+import type { ChangeEntry, ErrorPayload, KnowledgeCitation, KnowledgeSourceResult, RelayMessage } from "../protocol";
 import type { QuestionSync } from "../types/app";
 import type { RelayPairing } from "../utils/relayPairing";
 import { AssetPreviewConnectionContext, useAssetImagePreview } from "../hooks/useAssetImagePreview";
@@ -220,6 +221,9 @@ function PairedWorkspace({
     applyProfiles: applyKnowledgeProfiles,
     applySearchResult: applyKnowledgeSearch,
     categories: knowledgeCategories,
+    documentCatalog,
+    documentCursors,
+    readOnly: knowledgeReadOnly,
     documentsByBase,
     jobsByBase,
     knowledgeBases,
@@ -736,6 +740,7 @@ function PairedWorkspace({
     dismissDocumentImport,
     documentImportStatus,
     handleKnowledgeUploadMessage,
+    handleDocumentCatalogMessage,
     reconcileDocumentImport,
     reconnectKnowledgeUploads,
     uploadingDocument,
@@ -747,12 +752,43 @@ function PairedWorkspace({
     clientToken,
     onError: addRelayErrorMessage,
     pairingID,
+    readOnly: knowledgeReadOnly,
     relayScopeRef,
     sendEnvelope,
     sessionID,
     startPending,
     stopPending,
   });
+  const [citation, setCitation] = useState<{ requestID: string; sessionID: string; source?: KnowledgeSourceResult; error?: string } | null>(null);
+  const closeCitation = useCallback(() => setCitation(null), []);
+  const readCitation = useCallback((targetSessionID: string, hit: KnowledgeCitation) => {
+    if (!targetSessionID || targetSessionID !== sessionID) return;
+    const requestID = newRequestID();
+    const sent = sendEnvelope("knowledge_source_read", {
+      request_id: requestID,
+      session_id: targetSessionID,
+      payload: { kb_id: hit.knowledge_base_id, chunk_id: hit.chunk_id, version_id: hit.version_id, revision: hit.revision },
+    });
+    setCitation({ requestID, sessionID: targetSessionID, error: sent ? undefined : "无法读取来源，请检查连接。" });
+  }, [sendEnvelope, sessionID]);
+  useEffect(() => {
+    if (!citation || citation.source || citation.error) return;
+    const timer = setTimeout(() => setCitation((current) => current?.requestID === citation.requestID
+      ? { ...current, error: "读取来源超时，请重试。" } : current), 35000);
+    return () => clearTimeout(timer);
+  }, [citation]);
+  useEffect(() => { closeCitation(); }, [closeCitation, sessionID]);
+  const handleCitationMessage = useCallback((message: RelayMessage) => {
+    const error = message.type === "error" ? message.payload as ErrorPayload | undefined : undefined;
+    if (message.type !== "knowledge_source_read_result" && error?.request_type !== "knowledge_source_read") return false;
+    setCitation((current) => current && current.requestID === message.request_id && current.sessionID === message.session_id
+      ? { ...current, source: error ? undefined : message.payload as KnowledgeSourceResult, error: error?.message }
+      : current);
+    return true;
+  }, []);
+  const refreshKnowledgeDocuments = useCallback((query = "", cursor = "") => {
+    requestDocuments(selectedKnowledgeBaseID, query, cursor);
+  }, [requestDocuments, selectedKnowledgeBaseID]);
   const {
     approveCandidate: approveAIMemoryCandidate,
     createMemory: createAIMemory,
@@ -1124,9 +1160,9 @@ function PairedWorkspace({
   }, [disconnectAssetUploads, disconnectFileUpload, disconnectKnowledgeUploads, disconnectMCP, disconnectModelDelete, renameTracker, resetContextQuery, resetRemoteQueries, stopPending, syncMCPTrustScope, syncPreviewConnection]);
 
   const dispatchRelayMessage = useCallback((message: RelayMessage) => {
-    if (handleMCPTrustMessage(message) || handleContextMessage(message) || handleMCPMessage(message) || handleAssetPreviewMessage(message) || handleKnowledgeUploadMessage(message)) return;
+    if (handleMCPTrustMessage(message) || handleContextMessage(message) || handleMCPMessage(message) || handleAssetPreviewMessage(message) || handleKnowledgeUploadMessage(message) || handleDocumentCatalogMessage(message) || handleCitationMessage(message)) return;
     handleRemoteMessage(message);
-  }, [handleMCPTrustMessage, handleContextMessage, handleMCPMessage, handleAssetPreviewMessage, handleKnowledgeUploadMessage, handleRemoteMessage]);
+  }, [handleMCPTrustMessage, handleContextMessage, handleMCPMessage, handleAssetPreviewMessage, handleKnowledgeUploadMessage, handleDocumentCatalogMessage, handleCitationMessage, handleRemoteMessage]);
   useLayoutEffect(() => {
     onEnqueueFailureRef.current = dispatchRelayMessage;
   }, [dispatchRelayMessage]);
@@ -1434,7 +1470,11 @@ function PairedWorkspace({
       right = refreshButton(() => requestDeletedSessions(), pendingActions.sessions);
     } else if (viewMode === "knowledge") {
       title = "知识库与记忆";
-      right = refreshButton(() => { requestCatalog(); requestProfiles(); requestDocuments(selectedKnowledgeBaseID); }, pendingActions.knowledge);
+      right = refreshButton(() => {
+        requestCatalog();
+        requestProfiles();
+        if (!knowledgeReadOnly || (documentCatalog && activeSession?.rag?.knowledge_base_ids?.includes(selectedKnowledgeBaseID))) refreshKnowledgeDocuments();
+      }, pendingActions.knowledge);
     } else if (viewMode === "plan") {
       title = "计划";
     } else if (settingsSection) {
@@ -1543,6 +1583,7 @@ function PairedWorkspace({
         details: intentTraceDetails, errors: intentTraceDetailErrors,
         loadingID: intentTraceDetailLoadingID, request: requestIntentTraceDetail,
       }}>
+      <KnowledgeCitationContext value={readCitation}>
       <MobileMainContent
         changes={{
           canOpenSelectedChangeFile,
@@ -1621,6 +1662,10 @@ function PairedWorkspace({
           aiMemories,
           aiMemoryMessage,
           categories: knowledgeCategories,
+          readOnly: knowledgeReadOnly,
+          documentCatalog,
+          documentCursor: documentCursors[selectedKnowledgeBaseID] || "",
+          onReadCitation: (hit) => readCitation(sessionID, hit),
           documentImportStatus,
           documents: documentsByBase[selectedKnowledgeBaseID] || [],
           jobs: jobsByBase[selectedKnowledgeBaseID] || [],
@@ -1636,10 +1681,13 @@ function PairedWorkspace({
           onMoveCategory: moveCategory,
           onReconcileDocumentImport: reconcileDocumentImport,
           onRefresh: () => { requestCatalog(); requestProfiles(); },
-          onRefreshDocuments: () => requestDocuments(selectedKnowledgeBaseID),
+          onRefreshDocuments: refreshKnowledgeDocuments,
           onRetryDocument: retryDocument,
           onSearch: searchKnowledge,
-          onSelectKnowledgeBase: (knowledgeBaseID) => { setSelectedKnowledgeBaseID(knowledgeBaseID); requestDocuments(knowledgeBaseID); },
+          onSelectKnowledgeBase: (knowledgeBaseID) => {
+            setSelectedKnowledgeBaseID(knowledgeBaseID);
+            if (!knowledgeReadOnly) requestDocuments(knowledgeBaseID);
+          },
           onSetRAG: setRAGSettings,
           onUpdateKnowledgeBase: updateKnowledgeBase,
           onUploadDocument: uploadDocument,
@@ -1820,6 +1868,7 @@ function PairedWorkspace({
         }}
       />
 
+      </KnowledgeCitationContext>
       </IntentTraceDetailContext>
 
       {/* 2.0 子代理只读实时查看面板（不调用 LoadSession，不改变主会话 ID） */}
@@ -1980,6 +2029,14 @@ function PairedWorkspace({
         ) : null}
         sessionID={sessionID}
         visible={sessionSheetVisible}
+      />
+      <KnowledgeCitationModal
+        buttonFeedback={buttonFeedback}
+        source={citation?.source}
+        error={citation?.error}
+        visible={Boolean(citation)}
+        onClose={closeCitation}
+        onError={addRelayErrorMessage}
       />
     </MobileScreenShell>
   );

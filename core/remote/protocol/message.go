@@ -153,6 +153,8 @@ const (
 	TypeKnowledgeProfileListResult       MessageType = "knowledge_profile_list_result"
 	TypeKnowledgeSearchPreview           MessageType = "knowledge_search_preview"
 	TypeKnowledgeSearchPreviewResult     MessageType = "knowledge_search_preview_result"
+	TypeKnowledgeSourceRead              MessageType = "knowledge_source_read"
+	TypeKnowledgeSourceReadResult        MessageType = "knowledge_source_read_result"
 	TypeAIMemoryList                     MessageType = "ai_memory_list"
 	TypeAIMemoryListResult               MessageType = "ai_memory_list_result"
 	TypeAIMemoryCreate                   MessageType = "ai_memory_create"
@@ -1295,9 +1297,11 @@ type KnowledgeBase struct {
 }
 
 type KnowledgeCatalogResultPayload struct {
-	Categories     []KnowledgeCategory `json:"categories"`
-	KnowledgeBases []KnowledgeBase     `json:"knowledge_bases"`
-	Message        string              `json:"message,omitempty"`
+	ReadOnly        bool                `json:"read_only,omitempty"`
+	DocumentCatalog bool                `json:"document_catalog,omitempty"`
+	Categories      []KnowledgeCategory `json:"categories"`
+	KnowledgeBases  []KnowledgeBase     `json:"knowledge_bases"`
+	Message         string              `json:"message,omitempty"`
 }
 
 type KnowledgeCategoryCreatePayload struct {
@@ -1343,6 +1347,8 @@ type KnowledgeBaseDeletePayload struct {
 type KnowledgeDocumentListPayload struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	IncludeDeleted  bool   `json:"include_deleted,omitempty"`
+	Query           string `json:"q,omitempty"`
+	Cursor          string `json:"cursor,omitempty"`
 }
 
 type KnowledgeDocumentIngestPayload struct {
@@ -1373,6 +1379,8 @@ type KnowledgeDocument struct {
 	DeletedAt       *time.Time `json:"deleted_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	VersionID       string     `json:"version_id,omitempty"`
+	PublishedAt     *time.Time `json:"published_at,omitempty"`
 }
 
 type KnowledgeIndexingJob struct {
@@ -1397,6 +1405,8 @@ type KnowledgeDocumentListResultPayload struct {
 	Documents       []KnowledgeDocument    `json:"documents"`
 	Jobs            []KnowledgeIndexingJob `json:"jobs"`
 	Message         string                 `json:"message,omitempty"`
+	Cursor          string                 `json:"cursor,omitempty"`
+	NextCursor      string                 `json:"next_cursor,omitempty"`
 }
 
 type KnowledgeProfileListPayload struct {
@@ -1433,6 +1443,8 @@ type KnowledgeSearchHit struct {
 	KnowledgeBaseID string  `json:"knowledge_base_id"`
 	DocumentID      string  `json:"document_id"`
 	ChunkID         string  `json:"chunk_id"`
+	VersionID       string  `json:"version_id,omitempty"`
+	Revision        int     `json:"revision,omitempty"`
 	Text            string  `json:"text"`
 	SourceName      string  `json:"source_name,omitempty"`
 	SourceLocation  string  `json:"source_location,omitempty"`
@@ -1461,6 +1473,33 @@ type KnowledgeSearchPreviewResultPayload struct {
 	Profiles                 []KnowledgeSearchProfileDiagnostic `json:"profiles"`
 	Warnings                 []string                           `json:"warnings"`
 	Error                    string                             `json:"error,omitempty"`
+}
+
+type KnowledgeSourceReadPayload struct {
+	KnowledgeBaseID string `json:"kb_id"`
+	ChunkID         string `json:"chunk_id"`
+	VersionID       string `json:"version_id,omitempty"`
+	Revision        int    `json:"revision,omitempty"`
+}
+
+type KnowledgeSourceChunk struct {
+	KnowledgeBaseID string `json:"kb_id"`
+	ChunkID         string `json:"chunk_id"`
+	VersionID       string `json:"version_id,omitempty"`
+	Revision        int    `json:"revision,omitempty"`
+	DocumentID      string `json:"document_id"`
+	DocumentTitle   string `json:"document_title"`
+	Text            string `json:"text"`
+}
+
+type KnowledgeSourceReadResultPayload struct {
+	Status          string                 `json:"status"`
+	Target          *KnowledgeSourceChunk  `json:"target,omitempty"`
+	Before          []KnowledgeSourceChunk `json:"before,omitempty"`
+	After           []KnowledgeSourceChunk `json:"after,omitempty"`
+	Truncated       bool                   `json:"truncated,omitempty"`
+	RequeryRequired bool                   `json:"requery_required,omitempty"`
+	DocumentURL     string                 `json:"document_url,omitempty"`
 }
 
 type FileListPayload struct {

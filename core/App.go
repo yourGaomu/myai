@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	jevclient "myai/core/adapter/intent/jev"
 	intentstore "myai/core/adapter/intent/store"
 	sqlitefts5 "myai/core/adapter/keywordstore/sqlitefts5"
+	"myai/core/adapter/knowledge/knowledgemcp"
 	memorydreamadapter "myai/core/adapter/memory/dream"
 	memoryextractor "myai/core/adapter/memory/extractor"
 	adaptermodel "myai/core/adapter/model/langchaingo"
@@ -431,6 +433,20 @@ func (app *Application) defaultMemoryScope() domainmemory.Scope {
 }
 
 func (app *Application) InitKnowledgeStorage() {
+	for _, server := range app.properties.MCP.Servers {
+		if strings.TrimSpace(server.Name) != mcp.KnowledgeServerName || server.Disabled {
+			continue
+		}
+		app.mcpManager = mcp.NewManager(mcp.Config{})
+		libraries := strings.FieldsFunc(os.Getenv("KNOWLEDGE_MCP_ALLOWED_KB_IDS"), func(r rune) bool { return r == ',' })
+		remote, err := knowledgemcp.New(app.mcpManager, libraries, os.Getenv("KNOWLEDGE_MCP_SPACE_ID"))
+		if err != nil {
+			panic(err)
+		}
+		app.knowledgeSearchService = remote
+		app.knowledgeService = &service.KnowledgeService{Search: remote, Remote: remote}
+		return
+	}
 	embeddingRegistry := embeddingmemory.NewRegistry()
 	mapper := appconfig.Mapper{}
 	for _, properties := range app.properties.RAG.Embedding.Models {
@@ -1296,7 +1312,9 @@ func (app *Application) InitRegister() *tool.RegisterTools {
 		return app.chatService.LookupSessionAsset(ctx, sessionID, assetID)
 	}, app.HistoryStoreFactory(), app.chatService))
 	localTools = append(localTools, local.NewShareFileToolWithWorkspaceAndFiles(app.workspace, app.fileService))
-	if app.knowledgeSearchService != nil {
+	if app.knowledgeService != nil && app.knowledgeService.Remote != nil {
+		localTools = append(localTools, local.NewScopedKnowledgeSearchTool(app.knowledgeSearchService))
+	} else if app.knowledgeSearchService != nil {
 		localTools = append(localTools, local.NewKnowledgeSearchTool(app.knowledgeSearchService))
 	}
 	if app.memoryRetrievalService != nil {
@@ -1314,13 +1332,15 @@ func (app *Application) InitMCP() *mcp.Manager {
 	}
 	app.mcpWorkspace = workspace
 	config := (appconfig.Mapper{}).MCPConfig(workspace, app.properties.MCP)
-	app.mcpManager = mcp.NewManager(config)
+	if app.mcpManager == nil {
+		app.mcpManager = mcp.NewManager(config)
+	}
 	if len(config.Servers) == 0 {
 		return app.mcpManager
 	}
 
 	// MCP 工具最终进入同一个工具注册表，因此权限、Hook 和执行记录可复用本地工具链路。
-	if err := app.mcpManager.RegisterAll(context.Background(), app.toolRegister); err != nil {
+	if err := app.mcpManager.Reload(context.Background(), config, app.toolRegister); err != nil {
 		panic(fmt.Errorf("init mcp failed: %w", err))
 	}
 	return app.mcpManager

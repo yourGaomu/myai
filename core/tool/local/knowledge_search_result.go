@@ -17,6 +17,8 @@ type knowledgeSearchHit struct {
 	DocumentID      string  `json:"document_id"`
 	ChunkID         string  `json:"chunk_id"`
 	DocumentVersion int64   `json:"document_version"`
+	VersionID       string  `json:"version_id,omitempty"`
+	Revision        int     `json:"revision,omitempty"`
 	Text            string  `json:"text"`
 	SourceName      string  `json:"source_name"`
 	SourceLocation  string  `json:"source_location"`
@@ -96,6 +98,8 @@ func newKnowledgeSearchHit(hit domainknowledge.RetrievalHit) knowledgeSearchHit 
 		DocumentID:      hit.DocumentID,
 		ChunkID:         hit.ChunkID,
 		DocumentVersion: hit.DocumentVersion,
+		VersionID:       hit.VersionID,
+		Revision:        hit.Revision,
 		Text:            hit.Text,
 		SourceName:      hit.SourceName,
 		SourceLocation:  hit.SourceLocation,

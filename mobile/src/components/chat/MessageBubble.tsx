@@ -19,6 +19,7 @@ import { IntentTraceCard } from "./IntentTraceCard";
 import { SharedAssetCard } from "./SharedAssetCard";
 import { useChatStyles } from "./styles";
 import { ThinkingReasoning } from "./ThinkingReasoning";
+import { KnowledgeToolCitations } from "../knowledge/KnowledgeCitation";
 
 type Props = {
   buttonFeedback: (style: StyleProp<ViewStyle>, active?: boolean) => StyleProp<ViewStyle>;
@@ -85,6 +86,7 @@ export function MessageBubble({ buttonFeedback, catalog, hideReasoning = false, 
             {message.text ? (
               <View style={styles.toolSection}>
                 <Text style={[styles.toolSectionTitle, failed && styles.toolErrorText]}>{failed ? "错误" : "返回"}</Text>
+                {isKnowledgeSearch && !failed ? <KnowledgeToolCitations sessionID={sessionID} result={message.text} /> : null}
                 {sharedAssets.length > 0 && !failed ? (
                   sharedAssets.map((asset) => <SharedAssetCard key={asset.assetID} asset={asset} buttonFeedback={buttonFeedback} sessionID={sessionID} />)
                 ) : (

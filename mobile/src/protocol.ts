@@ -151,6 +151,8 @@ export type MessageType =
   | "knowledge_profile_list_result"
   | "knowledge_search_preview"
   | "knowledge_search_preview_result"
+  | "knowledge_source_read"
+  | "knowledge_source_read_result"
   | "ai_memory_list"
   | "ai_memory_list_result"
   | "ai_memory_create"
@@ -1418,6 +1420,8 @@ export type KnowledgeBase = {
 };
 
 export type KnowledgeCatalogResultPayload = {
+  read_only?: boolean;
+  document_catalog?: boolean;
   categories: KnowledgeCategory[];
   knowledge_bases: KnowledgeBase[];
   message?: string;
@@ -1470,6 +1474,8 @@ export type KnowledgeBaseDeletePayload = {
 export type KnowledgeDocumentListPayload = {
   knowledge_base_id: string;
   include_deleted?: boolean;
+  q?: string;
+  cursor?: string;
 };
 
 export type KnowledgeDocumentIngestPayload = {
@@ -1500,6 +1506,8 @@ export type KnowledgeDocument = {
   deleted_at?: string;
   created_at?: string;
   updated_at?: string;
+  version_id?: string;
+  published_at?: string;
 };
 
 export type KnowledgeIndexingJob = {
@@ -1524,6 +1532,8 @@ export type KnowledgeDocumentListResultPayload = {
   documents: KnowledgeDocument[];
   jobs: KnowledgeIndexingJob[];
   message?: string;
+  cursor?: string;
+  next_cursor?: string;
 };
 
 export type KnowledgeIndexProfile = {
@@ -1553,6 +1563,8 @@ export type KnowledgeSearchHit = {
   knowledge_base_id: string;
   document_id: string;
   chunk_id: string;
+  version_id?: string;
+  revision?: number;
   text: string;
   source_name?: string;
   source_location?: string;
@@ -1560,6 +1572,18 @@ export type KnowledgeSearchHit = {
   rank: number;
   channel: string;
   origin: string;
+};
+
+export type KnowledgeCitation = Pick<KnowledgeSearchHit, "knowledge_base_id" | "chunk_id" | "version_id" | "revision">;
+
+export type KnowledgeSourceResult = {
+  status: "current" | "source_changed";
+  target?: { document_title?: string; text?: string };
+  before?: { chunk_id: string; text: string }[];
+  after?: { chunk_id: string; text: string }[];
+  requery_required?: boolean;
+  truncated?: boolean;
+  document_url?: string;
 };
 
 export type KnowledgeSearchProfileDiagnostic = {
