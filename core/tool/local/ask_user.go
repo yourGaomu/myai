@@ -29,7 +29,7 @@ func NewAskUserTool() *AskUserTool     { return &AskUserTool{} }
 func (tool *AskUserTool) Name() string { return "ask_user" }
 
 func (tool *AskUserTool) Description() string {
-	return "Ask one short round of focused questions only when a high-impact decision remains unresolved after checking the conversation and relevant workspace files, and guessing would cause meaningful rework. Broad requests alone are not a reason to ask. Include decision_impact=high, a concise decision_reason, and context_evidence. Use read-only workspace tools before claiming repository evidence. Do not ask about facts that can be inspected or decisions the user delegated to you. Provide concrete choices, a grounded recommendation where possible, and allow custom replies. If the user skips, continue only with a safe default; otherwise leave the blocked part undone and explain why."
+	return "Ask one short round of focused questions only when a high-impact decision remains unresolved after checking the conversation and relevant workspace files, and guessing would cause meaningful rework. Broad requests alone are not a reason to ask. Include decision_impact=high, a concise decision_reason, and context_evidence. Complete read-only workspace inspections in an earlier tool batch before calling ask_user. Do not ask about facts that can be inspected or decisions the user delegated to you. Provide concrete choices, a grounded recommendation where possible, and allow custom replies. If the user skips, continue only with a safe default; otherwise leave the blocked part undone and explain why."
 }
 
 func (tool *AskUserTool) Schema() any {
@@ -46,7 +46,7 @@ func (tool *AskUserTool) Schema() any {
 		"type": "object", "additionalProperties": false,
 		"properties": map[string]any{
 			"source":  map[string]any{"type": "string", "enum": []string{"conversation", "workspace"}},
-			"path":    map[string]any{"type": "string", "description": "Required for workspace evidence; relative path actually checked with a read-only workspace tool."},
+			"path":    map[string]any{"type": "string", "description": "Required for workspace evidence. Use a workspace-relative path from the successful tool call or its returned entries or matches. The workspace root is '.', never its directory name."},
 			"tool":    map[string]any{"type": "string", "enum": []string{"list_files", "read_file", "search_files"}, "description": "Read-only workspace tool that successfully inspected this path."},
 			"finding": map[string]any{"type": "string", "minLength": 1, "description": "Short factual finding, not an instruction."},
 		},
@@ -224,7 +224,7 @@ func validateAskUserEvidence(ctx context.Context, evidence []askUserEvidence) er
 	execution, _ := toolruntime.CurrentExecution(ctx)
 	tracker := toolruntime.WorkspaceInspectionTrackerFrom(ctx)
 	seen := make(map[string]struct{}, len(evidence))
-	for _, item := range evidence {
+	for index, item := range evidence {
 		finding := strings.TrimSpace(item.Finding)
 		if finding == "" {
 			return errors.New("context evidence finding is required")
@@ -237,7 +237,7 @@ func validateAskUserEvidence(ctx context.Context, evidence []askUserEvidence) er
 		case "workspace":
 			path, toolName := strings.TrimSpace(item.Path), strings.TrimSpace(item.Tool)
 			if path == "" || filepath.IsAbs(path) || filepath.VolumeName(path) != "" || (toolName != "list_files" && toolName != "read_file" && toolName != "search_files") || tracker == nil || !tracker.HasInspection(execution.WorkspaceRoot, path, toolName) {
-				return errors.New("workspace evidence was not successfully inspected with the stated tool in this turn; cite a relative path checked with a read-only workspace tool before asking")
+				return fmt.Errorf("workspace evidence #%d was not successfully inspected with the stated tool in this turn; use a workspace-relative path from the matching result (a returned entry or match if truncated), or inspect the path in a separate tool call first", index+1)
 			}
 		default:
 			return fmt.Errorf("unsupported context evidence source %q", item.Source)

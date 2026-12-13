@@ -6,4 +6,6 @@ type Search struct {
 	CategoryIDs      []string
 	TopK             int
 	Strict           bool
+	// SessionKnowledgeBaseIDs is supplied by MyAI from the session settings.
+	SessionKnowledgeBaseIDs []string
 }

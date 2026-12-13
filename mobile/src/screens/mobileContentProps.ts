@@ -274,6 +274,10 @@ export type SessionsContentProps = {
 };
 
 export type KnowledgeContentProps = {
+  readOnly: boolean;
+  documentCatalog: boolean;
+  documentCursor: string;
+  onReadCitation: (hit: import("../protocol").KnowledgeCitation) => void;
   activeSession?: SessionSummary;
   categories: KnowledgeCategory[];
   documentImportStatus: DocumentImportStatus | null;
@@ -291,7 +295,7 @@ export type KnowledgeContentProps = {
   onMoveCategory: (categoryID: string, parentID?: string) => boolean;
   onReconcileDocumentImport: () => boolean;
   onRefresh: () => void;
-  onRefreshDocuments: () => void;
+  onRefreshDocuments: (query?: string, cursor?: string) => void;
   onRetryDocument: (knowledgeBaseID: string, jobID: string) => void;
   onSearch: (query: string, settings?: RAGSettings) => boolean;
   onSelectKnowledgeBase: (knowledgeBaseID: string) => void;

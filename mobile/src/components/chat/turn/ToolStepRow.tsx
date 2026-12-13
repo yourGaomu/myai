@@ -11,19 +11,21 @@ import { parseToolArgs, toolCommand, toolIcon, toolKind, toolTarget, toolVerb } 
 import { fontFamily, font, radius, weight } from "../../../constants/theme";
 import { useAppTheme, useThemedStyles } from "../../../theme/ThemeProvider";
 import { Spinner } from "../../common/Spinner";
+import { KnowledgeToolCitations } from "../../knowledge/KnowledgeCitation";
 import { SharedAssetCard } from "../SharedAssetCard";
 import { SubagentSummary } from "./SubagentSummary";
 
 type Props = {
   buttonFeedback: ButtonFeedback;
   onInspectSubagent?: (taskID: string) => void;
+  sessionID?: string;
   task?: SubagentTask;
   tool: ToolCallStep;
   turnRunning: boolean;
 };
 
 // 时间线里的一次工具调用：图标 + 动词 + 对象，点开看请求参数和返回内容。
-export function ToolStepRow({ buttonFeedback, onInspectSubagent, task, tool, turnRunning }: Props) {
+export function ToolStepRow({ buttonFeedback, onInspectSubagent, sessionID, task, tool, turnRunning }: Props) {
   const { palette } = useAppTheme();
   const styles = useThemedStyles(makeStyles);
   const kind = toolKind(tool.name);
@@ -74,13 +76,14 @@ export function ToolStepRow({ buttonFeedback, onInspectSubagent, task, tool, tur
         <View style={styles.detail}>
           <Text style={styles.detailLabel}>请求 · {tool.name}</Text>
           <Text selectable style={styles.code}>
-            {request || "（无请求参数）"}
+            {request || (tool.name === "ask_user" ? "（提问参数已隐藏）" : "（无请求参数）")}
           </Text>
           <View style={styles.divider} />
           <Text style={[styles.detailLabel, failed && styles.detailLabelError]}>
             {failed ? `执行异常${tool.errorCode ? ` · ${tool.errorCode}` : ""}` : running ? "执行中" : launch && tool.result === undefined ? "启动状态" : "返回"}
             {tool.truncated ? " · 已截断" : ""}
           </Text>
+          {tool.name === "knowledge_search" && !failed ? <KnowledgeToolCitations sessionID={sessionID} result={tool.result} /> : null}
           {sharedAssets.length > 0 && !failed ? (
             sharedAssets.map((asset) => <SharedAssetCard key={asset.assetID} asset={asset} buttonFeedback={buttonFeedback} />)
           ) : (

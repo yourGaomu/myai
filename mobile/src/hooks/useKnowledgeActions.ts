@@ -62,6 +62,7 @@ type Args = {
   uploadMobileAsset: UploadMobileAsset;
   clientToken: string;
   pairingID: string;
+  readOnly: boolean;
   relayScopeRef: RefObject<RelayUploadScope>;
   sessionID: string;
   sendEnvelope: SendEnvelope;
@@ -76,6 +77,7 @@ export function useKnowledgeActions({
   uploadMobileAsset,
   clientToken,
   pairingID,
+  readOnly,
   relayScopeRef,
   sessionID,
   sendEnvelope,
@@ -83,6 +85,10 @@ export function useKnowledgeActions({
   stopPending,
   onError,
 }: Args) {
+  const documentRequest = useRef<{ id: string; sessionID: string } | null>(null);
+  useEffect(() => {
+    documentRequest.current = null;
+  }, [pairingID, sessionID]);
   const requestCatalog = useCallback(() => {
     if (!clientToken) return false;
     startPending("knowledge");
@@ -94,21 +100,37 @@ export function useKnowledgeActions({
   }, [clientToken, sendEnvelope, startPending, stopPending]);
 
   const requestProfiles = useCallback(() => {
-    if (!clientToken) return false;
+    if (!clientToken || readOnly) return false;
     if (!sendEnvelope("knowledge_profile_list", { request_id: newRequestID(), payload: {} })) return false;
     return true;
-  }, [clientToken, sendEnvelope]);
+  }, [clientToken, readOnly, sendEnvelope]);
 
-  const requestDocuments = useCallback((knowledgeBaseID = activeKnowledgeBase?.id || "") => {
-    if (!clientToken || !knowledgeBaseID) return false;
+  const requestDocuments = useCallback((knowledgeBaseID = activeKnowledgeBase?.id || "", query = "", cursor = "") => {
+    if (!clientToken || !knowledgeBaseID || (readOnly && !sessionID)) return false;
     startPending("knowledge");
-    const payload: KnowledgeDocumentListPayload = { knowledge_base_id: knowledgeBaseID };
-    if (!sendEnvelope("knowledge_document_list", { request_id: newRequestID(), payload })) {
+    const payload: KnowledgeDocumentListPayload = { knowledge_base_id: knowledgeBaseID, q: query || undefined, cursor: cursor || undefined };
+    const id = newRequestID();
+    if (readOnly) documentRequest.current = { id, sessionID };
+    if (!sendEnvelope("knowledge_document_list", { request_id: id, payload })) {
+      if (readOnly) documentRequest.current = null;
       stopPending("knowledge");
       return false;
     }
     return true;
-  }, [activeKnowledgeBase?.id, clientToken, sendEnvelope, startPending, stopPending]);
+  }, [activeKnowledgeBase?.id, clientToken, readOnly, sendEnvelope, sessionID, startPending, stopPending]);
+
+  const handleDocumentCatalogMessage = useCallback((message: RelayMessage) => {
+    if (!readOnly) return false;
+    const failure = message.type === "error" ? message.payload as { request_type?: string; message?: string } : undefined;
+    if (message.type !== "knowledge_document_list_result" && failure?.request_type !== "knowledge_document_list") return false;
+    const request = documentRequest.current;
+    if (!request || request.id !== message.request_id || request.sessionID !== sessionID) return true;
+    documentRequest.current = null;
+    stopPending("knowledge");
+    if (failure) onError(failure.message || "无法加载文档目录。");
+    else applyDocuments(message.payload as KnowledgeDocumentListResultPayload);
+    return true;
+  }, [applyDocuments, onError, readOnly, sessionID, stopPending]);
 
   const createCategory = useCallback((name: string, parentID = "") => {
     if (!clientToken || !name.trim()) return false;
@@ -394,7 +416,7 @@ export function useKnowledgeActions({
   }, [sendEnvelope, startPending, stopPending]);
 
   const searchKnowledge = useCallback((query: string, rag?: RAGSettings) => {
-    if (!clientToken || !query.trim()) return false;
+    if (!clientToken || !query.trim() || (readOnly && !sessionID)) return false;
     startPending("knowledge");
     const payload: KnowledgeSearchPreviewPayload = {
       query: query.trim(),
@@ -408,7 +430,7 @@ export function useKnowledgeActions({
     });
     if (!sent) stopPending("knowledge");
     return sent;
-  }, [clientToken, sendEnvelope, startPending, stopPending]);
+  }, [clientToken, readOnly, sendEnvelope, sessionID, startPending, stopPending]);
 
   const setRAGSettings = useCallback((settings: RAGSettings) => {
     if (!clientToken) {
@@ -427,6 +449,7 @@ export function useKnowledgeActions({
   }, [clientToken, onError, sendEnvelope, sessionID, startPending, stopPending]);
 
   return {
+    handleDocumentCatalogMessage,
     cancelDocumentUpload,
     disconnectKnowledgeUploads,
     dismissDocumentImport,

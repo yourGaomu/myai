@@ -142,7 +142,7 @@ func (t *SearchFilesTool) Call(ctx context.Context, args json.RawMessage) (toold
 			return nil
 		}
 
-		fileMatches, err := searchOneFile(input.Path, path, input)
+		fileMatches, err := searchOneFile(workspace, path, input)
 		if err != nil {
 			if path == input.Path {
 				return err
@@ -185,10 +185,15 @@ func (t *SearchFilesTool) Call(ctx context.Context, args json.RawMessage) (toold
 	}
 	resultOutput := tooldef.SuccessOutput(string(output))
 	resultOutput.Truncated = truncated
-	if searchedRoot && !truncated {
-		if tracker := toolruntime.WorkspaceInspectionTrackerFrom(ctx); tracker != nil {
-			tracker.Record(t.Name(), workspace, input.Path)
+	if tracker := toolruntime.WorkspaceInspectionTrackerFrom(ctx); tracker != nil {
+		paths := make([]string, 0, len(matches)+1)
+		if searchedRoot && !truncated {
+			paths = append(paths, result.Path)
 		}
+		for _, match := range matches {
+			paths = append(paths, match.Path)
+		}
+		tracker.Record(t.Name(), workspace, paths...)
 	}
 	return resultOutput, nil
 }

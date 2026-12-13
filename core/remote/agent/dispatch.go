@@ -9,6 +9,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"myai/core/port/files"
+	knowledgeport "myai/core/port/knowledge"
 	"myai/core/remote/protocol"
 )
 
@@ -163,6 +164,10 @@ func (a *Agent) writeHandlerError(conn *websocket.Conn, message protocol.Message
 		ApprovalID  string               `json:"approval_id,omitempty"`
 		QuestionID  string               `json:"question_id,omitempty"`
 	}{ErrorPayload: protocol.ErrorPayload{Message: err.Error()}, RequestType: message.Type}
+	var knowledgeError *knowledgeport.RemoteKnowledgeError
+	if errors.As(err, &knowledgeError) {
+		payload.ErrorPayload.Code = knowledgeError.Code
+	}
 	if protocol.IsAssetUploadRequest(message.Type) {
 		switch {
 		case errors.Is(err, files.ErrUploadServiceUnavailable):

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestAskUserRequiresWorkspaceEvidenceToHaveBeenInspected(t *testing.T) {
 	})
 	ask := func(path, toolName string, wantSuccess bool) {
 		t.Helper()
-		args := json.RawMessage(`{"decision_impact":"high","decision_reason":"Need a brand choice.","context_evidence":[{"source":"workspace","path":"` + path + `","tool":"` + toolName + `","finding":"No branding found."}],"title":"Choose","questions":[{"id":"style","prompt":"Style?","multi_select":false,"choices":[{"label":"A"}]}]}`)
+		args := askUserWorkspaceEvidenceArgs(path, toolName)
 		output, err := NewAskUserTool().Call(ctx, args)
 		if wantSuccess {
 			if err != nil || output.Content != `{"skipped":true}` {
@@ -76,11 +77,18 @@ func TestAskUserRequiresWorkspaceEvidenceToHaveBeenInspected(t *testing.T) {
 		}
 	}
 	ask("README.md", "read_file", false)
-	if _, err := NewListFilesToolWithWorkspace(root).Call(ctx, json.RawMessage(`{}`)); err != nil {
+	listed, err := NewListFilesToolWithWorkspace(root).Call(ctx, json.RawMessage(`{}`))
+	if err != nil {
 		t.Fatal(err)
 	}
-	ask(".", "list_files", true)
-	ask("README.md", "list_files", false)
+	var listing listFilesResult
+	if err := json.Unmarshal([]byte(listed.Content), &listing); err != nil {
+		t.Fatal(err)
+	}
+	ask(listing.Path, "list_files", true)
+	ask("README.md", "list_files", true)
+	ask("missing.md", "list_files", false)
+	ask(filepath.ToSlash(filepath.Join(root, "README.md")), "list_files", false)
 	ask("README.md", "read_file", false)
 	read := NewReadFileToolWithWorkspace(root)
 	if _, err := read.Call(ctx, json.RawMessage(`{"path":"missing.md"}`)); err == nil {
@@ -101,6 +109,72 @@ func TestAskUserRequiresWorkspaceEvidenceToHaveBeenInspected(t *testing.T) {
 		t.Fatal(err)
 	}
 	ask("README.md", "search_files", true)
+}
+
+func askUserWorkspaceEvidenceArgs(path, toolName string) json.RawMessage {
+	return json.RawMessage(`{"decision_impact":"high","decision_reason":"Need to confirm the project.","context_evidence":[{"source":"workspace","path":` + strconv.Quote(path) + `,"tool":` + strconv.Quote(toolName) + `,"finding":"Found a project file."}],"title":"Confirm project","questions":[{"id":"project","prompt":"Review this project?","multi_select":false,"choices":[{"label":"Yes"}]}]}`)
+}
+
+func TestAskUserUsesListedPathsFromTheConfiguredWorkspace(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "docs")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"guide.md", "notes.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("Project overview"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := toolruntime.WithExecution(context.Background(), toolruntime.Execution{SessionID: "s"})
+	ctx = toolruntime.WithUserQuestionHandler(ctx, func(_ context.Context, _ domaininteraction.Request) (domaininteraction.Answer, error) {
+		return domaininteraction.Answer{Cancelled: true}, nil
+	})
+	ctx = toolruntime.WithWorkspaceInspectionTracker(ctx, toolruntime.NewWorkspaceInspectionTracker(""))
+	output, err := NewListFilesToolWithWorkspace(root).Call(ctx, json.RawMessage(`{"path":"docs","limit":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listing listFilesResult
+	if err := json.Unmarshal([]byte(output.Content), &listing); err != nil {
+		t.Fatal(err)
+	}
+	if !listing.Truncated || len(listing.Entries) != 1 || listing.Entries[0].Path != "docs/guide.md" {
+		t.Fatalf("unexpected partial listing: %+v", listing)
+	}
+	tool := NewAskUserTool()
+	if _, err := tool.Call(ctx, askUserWorkspaceEvidenceArgs(listing.Entries[0].Path, "list_files")); err != nil {
+		t.Fatalf("asking with a returned entry failed: %v", err)
+	}
+	for _, path := range []string{"docs", "guide.md", "docs/notes.md", "../guide.md"} {
+		if _, err := tool.Call(ctx, askUserWorkspaceEvidenceArgs(path, "list_files")); err == nil {
+			t.Errorf("accepted unverified list evidence %q", path)
+		}
+	}
+	otherWorkspace := toolruntime.WithExecution(ctx, toolruntime.Execution{SessionID: "s", WorkspaceRoot: t.TempDir()})
+	nextRun := toolruntime.WithWorkspaceInspectionTracker(ctx, toolruntime.NewWorkspaceInspectionTracker(root))
+	for _, otherContext := range []context.Context{otherWorkspace, nextRun} {
+		if _, err := tool.Call(otherContext, askUserWorkspaceEvidenceArgs("docs/guide.md", "list_files")); err == nil {
+			t.Error("accepted evidence from a different workspace or run")
+		}
+	}
+	searchOutput, err := NewSearchFilesToolWithWorkspace(root).Call(ctx, json.RawMessage(`{"path":"docs","query":"overview","limit":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var search searchFilesResult
+	if err := json.Unmarshal([]byte(searchOutput.Content), &search); err != nil {
+		t.Fatal(err)
+	}
+	if !search.Truncated || len(search.Matches) != 1 || search.Matches[0].Path != "docs/guide.md" {
+		t.Fatalf("unexpected partial search results: %+v", search)
+	}
+	if _, err := tool.Call(ctx, askUserWorkspaceEvidenceArgs(search.Matches[0].Path, "search_files")); err != nil {
+		t.Fatalf("asking with a returned match failed: %v", err)
+	}
+	if _, err := tool.Call(ctx, askUserWorkspaceEvidenceArgs("docs/notes.md", "search_files")); err == nil {
+		t.Error("accepted a match omitted from the search results")
+	}
 }
 
 func TestAskUserQuestionLimitAndCancelOutput(t *testing.T) {

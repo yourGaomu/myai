@@ -283,6 +283,18 @@ func (c *Client) CallTool(ctx context.Context, name string, arguments json.RawMe
 	}
 	if result.IsError {
 		failure := CallResult{IsError: true}
+		if c.config.Name == KnowledgeServerName {
+			var outcome struct {
+				Code string `json:"error_code"`
+			}
+			if json.Unmarshal(result.StructuredContent, &outcome) == nil {
+				switch outcome.Code {
+				case "access_denied", "tool_forbidden", "validation_failed", "rate_limited", "response_budget_exceeded",
+					"search_unavailable", "source_unavailable", "source_changed", "search_changed":
+					failure.StructuredContent, _ = json.Marshal(outcome)
+				}
+			}
+		}
 		if c.config.Name == "short_links" && name == "begin_asset_upload" {
 			var outcome struct {
 				UploadOutcome string `json:"uploadOutcome"`

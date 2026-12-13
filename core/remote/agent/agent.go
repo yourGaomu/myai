@@ -598,6 +598,8 @@ func (a *Agent) handleRelayMessage(ctx context.Context, conn *websocket.Conn, me
 		return a.handleKnowledgeProfileList(ctx, conn, message)
 	case protocol.TypeKnowledgeSearchPreview:
 		return a.handleKnowledgeSearchPreview(ctx, conn, message)
+	case protocol.TypeKnowledgeSourceRead:
+		return a.handleKnowledgeSourceRead(ctx, conn, message)
 	case protocol.TypeAIMemoryList:
 		return a.handleAIMemoryList(ctx, conn, message)
 	case protocol.TypeAIMemoryCreate:

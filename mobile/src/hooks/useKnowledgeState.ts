@@ -21,18 +21,29 @@ export function useKnowledgeState() {
   const [searchResult, setSearchResult] = useState<KnowledgeSearchPreviewResultPayload | null>(null);
   const [selectedKnowledgeBaseID, setSelectedKnowledgeBaseID] = useState("");
   const [message, setMessage] = useState("");
+  const [readOnly, setReadOnly] = useState(false);
+  const [documentCatalog, setDocumentCatalog] = useState(false);
+  const [documentCursors, setDocumentCursors] = useState<Record<string, string>>({});
 
   const applyCatalog = useCallback((payload?: KnowledgeCatalogResultPayload) => {
     if (!payload) return;
     setCategories(payload.categories || []);
     setKnowledgeBases(payload.knowledge_bases || []);
+    setReadOnly(Boolean(payload.read_only));
+    setDocumentCatalog(Boolean(payload.document_catalog));
     setSelectedKnowledgeBaseID((current) => current && !(payload.knowledge_bases || []).some((base) => base.id === current) ? "" : current);
     setMessage(payload.message || "");
   }, []);
 
   const applyDocuments = useCallback((payload?: KnowledgeDocumentListResultPayload) => {
     if (!payload?.knowledge_base_id) return;
-    setDocumentsByBase((current) => ({ ...current, [payload.knowledge_base_id]: payload.documents || [] }));
+    setDocumentsByBase((current) => {
+      const prior = payload.cursor ? current[payload.knowledge_base_id] || [] : [];
+      const documents = new Map(prior.map((item) => [item.id, item]));
+      for (const item of payload.documents || []) documents.set(item.id, item);
+      return { ...current, [payload.knowledge_base_id]: [...documents.values()] };
+    });
+    setDocumentCursors((current) => ({ ...current, [payload.knowledge_base_id]: payload.next_cursor || "" }));
     setJobsByBase((current) => ({ ...current, [payload.knowledge_base_id]: payload.jobs || [] }));
     setMessage(payload.message || "");
   }, []);
@@ -52,6 +63,9 @@ export function useKnowledgeState() {
     setJobsByBase({});
     setProfiles([]);
     setSearchResult(null);
+    setReadOnly(false);
+    setDocumentCatalog(false);
+    setDocumentCursors({});
     setMessage("");
   }, []);
 
@@ -71,6 +85,9 @@ export function useKnowledgeState() {
     categories,
     clearKnowledge,
     documentsByBase,
+    documentCatalog,
+    documentCursors,
+    readOnly,
     jobsByBase,
     knowledgeBases,
     message,

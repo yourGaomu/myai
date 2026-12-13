@@ -104,7 +104,7 @@ func (t *ListFilesTool) Call(ctx context.Context, args json.RawMessage) (tooldef
 	entries := make([]listFileEntry, 0)
 	truncated := false
 
-	err = walkFiles(ctx, input.Path, input.Path, 1, input, &entries, &truncated)
+	err = walkFiles(ctx, workspace, input.Path, 1, input, &entries, &truncated)
 	if err != nil {
 		return tooldef.ToolOutput{}, err
 	}
@@ -122,10 +122,17 @@ func (t *ListFilesTool) Call(ctx context.Context, args json.RawMessage) (tooldef
 	}
 	resultOutput := tooldef.SuccessOutput(string(output))
 	resultOutput.Truncated = truncated
-	if !truncated {
-		if tracker := toolruntime.WorkspaceInspectionTrackerFrom(ctx); tracker != nil {
-			tracker.Record(t.Name(), workspace, input.Path)
+	if tracker := toolruntime.WorkspaceInspectionTrackerFrom(ctx); tracker != nil {
+		paths := make([]string, 0, len(entries)+1)
+		if !truncated {
+			paths = append(paths, result.Path)
 		}
+		for _, entry := range entries {
+			if entry.Error == "" {
+				paths = append(paths, entry.Path)
+			}
+		}
+		tracker.Record(t.Name(), workspace, paths...)
 	}
 	return resultOutput, nil
 }
@@ -246,9 +253,6 @@ func relativePath(root string, path string) string {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return path
-	}
-	if rel == "." {
-		return filepath.Base(path)
 	}
 	return rel
 }

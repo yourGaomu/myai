@@ -5,6 +5,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Updates from "expo-updates";
 
 import { ButtonContent } from "../common/ButtonContent";
+import { ResponsiveFormModal } from "../common/ResponsiveFormModal";
 import { SettingsHome, type SettingsSection } from "./SettingsHome";
 import { AppearanceSettings } from "./sections/AppearanceSettings";
 import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalogSection";
@@ -771,6 +772,30 @@ export function SettingsPanel({
   const selectedModel = activeModel?.id === selectedModelID ? activeModel : models.find((model) => model.id === selectedModelID);
   const concreteModels = models.filter((model) => !model.is_route_group);
 
+  const closeModelForm = () => {
+    if (modelMutationBusy) return;
+    setModelFormOpen(false);
+    setModelFormSubmitting(false);
+    setModelFormError("");
+    resetModelForm();
+  };
+
+  const saveModelForm = () => {
+    const config = buildModelConfig(Boolean(editingModelID));
+    if (!config) return;
+    onClearModelMessage();
+    setModelFormSubmitting(true);
+    if (editingModelID) onUpdateModelConfig(config);
+    else onAddModelConfig(config);
+  };
+
+  const testModelForm = () => {
+    const config = buildModelConfig(Boolean(editingModelID));
+    if (!config) return;
+    onClearModelMessage();
+    onTestModelConfig(config);
+  };
+
   const confirmDeleteModel = (model: ModelSummary) => {
     const modelID = model.id;
     const title = "删除模型配置？";
@@ -881,20 +906,15 @@ export function SettingsPanel({
         <Pressable
           disabled={modelMutationBusy}
           onPress={() => {
-            const nextOpen = !modelFormOpen;
+            resetModelForm();
             setModelFormError("");
             setModelFormSubmitting(false);
-            if (!nextOpen) {
-              resetModelForm();
-            }
-            if (nextOpen) {
-              onClearModelMessage();
-            }
-            setModelFormOpen(nextOpen);
+            onClearModelMessage();
+            setModelFormOpen(true);
           }}
           style={({ pressed }) => buttonFeedback([styles.settingAction, modelMutationBusy && styles.disabledButton], pressed)}
         >
-          <ButtonContent color={palette.ink1} text={modelFormOpen ? "取消添加" : "添加第三方模型"} />
+          <ButtonContent color={palette.ink1} text="添加第三方模型" />
         </Pressable>
       </View>
 
@@ -919,9 +939,26 @@ export function SettingsPanel({
         <Text accessibilityLiveRegion="polite" style={modelMessageError ? styles.generationMessage : styles.generationSuccess}>{modelMessage}</Text>
       ) : null}
 
-      {modelFormOpen ? (
+      <ResponsiveFormModal
+        buttonFeedback={buttonFeedback}
+        footer={(
+          <>
+            <Pressable disabled={modelMutationBusy} onPress={closeModelForm} style={({ pressed }) => buttonFeedback([styles.secondaryButton, modelMutationBusy && styles.disabledButton], pressed)}>
+              <ButtonContent color={palette.ink1} text="取消" />
+            </Pressable>
+            <Pressable disabled={modelMutationBusy} onPress={testModelForm} style={({ pressed }) => buttonFeedback([styles.settingAction, modelMutationBusy && styles.disabledButton], pressed)}>
+              <ButtonContent color={palette.ink1} loading={pendingActions.models} text="测试连接" />
+            </Pressable>
+            <Pressable disabled={modelMutationBusy} onPress={saveModelForm} style={({ pressed }) => buttonFeedback([styles.primaryActionButton, modelMutationBusy && styles.disabledButton], pressed)}>
+              <ButtonContent color={palette.inkInverse} loading={pendingActions.models} text={editingModelID ? "保存修改" : "保存模型"} />
+            </Pressable>
+          </>
+        )}
+        onClose={closeModelForm}
+        title={editingModelID ? "编辑模型" : "添加第三方模型"}
+        visible={modelFormOpen}
+      >
         <View style={styles.controlBlock}>
-          <Text style={styles.controlTitle}>{editingModelID ? "编辑模型" : "添加第三方模型"}</Text>
           <Text style={styles.settingMeta}>先选择模型协议，再填写该协议要求的连接信息。</Text>
           <View style={styles.modeRow}>
             {modelProtocols.map((item) => (
@@ -937,6 +974,7 @@ export function SettingsPanel({
                 }))}
                 style={({ pressed }) => buttonFeedback([
                   styles.modeChip,
+                  !wideLayout && styles.modeChipCompact,
                   modelForm.protocol === item.protocol && styles.modeChipActive,
                 ], pressed)}
               >
@@ -983,6 +1021,7 @@ export function SettingsPanel({
                 }))}
                 style={({ pressed }) => buttonFeedback([
                   styles.modeChip,
+                  !wideLayout && styles.modeChipCompact,
                   modelForm.authType === value && styles.modeChipActive,
                   ((modelForm.protocol === "ollama-chat" && value !== "none") ||
                     (value === "none" && modelForm.protocol !== "openai-chat-completions" && modelForm.protocol !== "ollama-chat")) && styles.disabledButton,
@@ -1011,6 +1050,7 @@ export function SettingsPanel({
                   })}
                   style={({ pressed }) => buttonFeedback([
                     styles.modeChip,
+                    !wideLayout && styles.modeChipCompact,
                     selected && styles.modeChipActive,
                     locked && styles.disabledButton,
                   ], pressed)}
@@ -1033,7 +1073,7 @@ export function SettingsPanel({
                 <Pressable
                   key={key}
                   onPress={() => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, [key]: !selected } }))}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, selected && styles.modeChipActive], pressed)}
+                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
                 >
                   <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{label}</Text>
                   <Text style={styles.modeChipMeta}>{meta}</Text>
@@ -1052,7 +1092,7 @@ export function SettingsPanel({
                     const levels = current.capabilities.reasoning_levels || [];
                     return { ...current, capabilities: { ...current.capabilities, reasoning_levels: selected ? levels.filter((value) => value !== level) : [...levels, level] } };
                   })}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, selected && styles.modeChipActive], pressed)}
+                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
                 >
                   <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{level}</Text>
                 </Pressable>
@@ -1096,44 +1136,9 @@ export function SettingsPanel({
               value={modelForm.defaultMaxTokens}
             />
           </View>
-          <View style={styles.row}>
-            <Pressable
-              disabled={modelMutationBusy}
-              onPress={() => {
-                const config = buildModelConfig(Boolean(editingModelID));
-                if (!config) {
-                  return;
-                }
-                onClearModelMessage();
-                setModelFormSubmitting(true);
-                if (editingModelID) {
-                  onUpdateModelConfig(config);
-                } else {
-                  onAddModelConfig(config);
-                }
-              }}
-              style={({ pressed }) => buttonFeedback([styles.secondaryButton, modelMutationBusy && styles.disabledButton], pressed)}
-            >
-              <ButtonContent color={palette.ink1} loading={pendingActions.models} text={editingModelID ? "保存修改" : "保存模型"} />
-            </Pressable>
-            <Pressable
-              disabled={modelMutationBusy}
-              onPress={() => {
-                const config = buildModelConfig(Boolean(editingModelID));
-                if (!config) {
-                  return;
-                }
-                onClearModelMessage();
-                onTestModelConfig(config);
-              }}
-              style={({ pressed }) => buttonFeedback([styles.settingAction, modelMutationBusy && styles.disabledButton], pressed)}
-            >
-              <ButtonContent color={palette.ink1} loading={pendingActions.models} text="测试连接" />
-            </Pressable>
-          </View>
           {modelFormError ? <Text style={styles.generationMessage}>{modelFormError}</Text> : null}
         </View>
-      ) : null}
+      </ResponsiveFormModal>
 
       {concreteModels.length > 0 ? (
         <View style={styles.modelGrid}>
@@ -4392,6 +4397,11 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     minWidth: 136,
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  modeChipCompact: {
+    flexBasis: "48%",
+    flexGrow: 0,
+    minWidth: 0,
   },
   modeChipActive: {
     backgroundColor: palette.brandWash,

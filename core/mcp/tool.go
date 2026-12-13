@@ -19,14 +19,14 @@ var unsupportedToolNameChars = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
 type Tool struct {
 	// Tool 把 MCP ToolInfo 适配为项目通用 Tool，并继承服务器配置的权限等级。
-	client       *Client
-	serverName   string
-	exposedName  string
-	originalName string
-	title        string
-	description  string
-	inputSchema  json.RawMessage
-	permission   tooldef.Permission
+	client           *Client
+	serverName       string
+	exposedName      string
+	originalName     string
+	title            string
+	description      string
+	inputSchema      json.RawMessage
+	permission       tooldef.Permission
 	permissionSource string
 }
 
@@ -119,6 +119,9 @@ func (t *Tool) RequiresExplicitApproval() bool {
 }
 
 func hiddenModelTool(serverName, originalName string) bool {
+	if strings.TrimSpace(serverName) == KnowledgeServerName {
+		return true
+	}
 	if strings.TrimSpace(serverName) != "short_links" {
 		return false
 	}

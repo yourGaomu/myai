@@ -12,13 +12,18 @@ import (
 )
 
 type KnowledgeSearchTool struct {
-	search searchapi.Service
+	search        searchapi.Service
+	sessionScoped bool
 }
 
 var _ tooldef.Tool = (*KnowledgeSearchTool)(nil)
 
 func NewKnowledgeSearchTool(search searchapi.Service) *KnowledgeSearchTool {
 	return &KnowledgeSearchTool{search: search}
+}
+
+func NewScopedKnowledgeSearchTool(search searchapi.Service) *KnowledgeSearchTool {
+	return &KnowledgeSearchTool{search: search, sessionScoped: true}
 }
 
 func (tool *KnowledgeSearchTool) Name() string {
@@ -30,7 +35,7 @@ func (tool *KnowledgeSearchTool) Description() string {
 }
 
 func (tool *KnowledgeSearchTool) Schema() any {
-	return map[string]any{
+	schema := map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
@@ -62,6 +67,13 @@ func (tool *KnowledgeSearchTool) Schema() any {
 		},
 		"required": []string{"query"},
 	}
+	if tool.sessionScoped {
+		properties := schema["properties"].(map[string]any)
+		delete(properties, "category_ids")
+		properties["knowledge_base_ids"].(map[string]any)["description"] = "Optional subset of this session's selected knowledge bases. The default is the session's selection."
+		properties["top_k"].(map[string]any)["maximum"] = 50
+	}
+	return schema
 }
 
 func (tool *KnowledgeSearchTool) Permission() tooldef.Permission {
@@ -83,8 +95,11 @@ func (tool *KnowledgeSearchTool) Call(ctx context.Context, args json.RawMessage)
 		if settings.Mode == session.RetrievalModeOff {
 			return tooldef.ToolOutput{}, errors.New("knowledge search is disabled for this session")
 		}
+		if tool.sessionScoped {
+			command.SessionKnowledgeBaseIDs = settings.KnowledgeBaseIDs
+		}
 		// Session 范围是硬边界；一旦配置，工具参数不能替换或扩大这个范围。
-		if len(settings.KnowledgeBaseIDs) > 0 || len(settings.CategoryIDs) > 0 {
+		if !tool.sessionScoped && (len(settings.KnowledgeBaseIDs) > 0 || len(settings.CategoryIDs) > 0) {
 			command.KnowledgeBaseIDs = append([]string(nil), settings.KnowledgeBaseIDs...)
 			command.CategoryIDs = append([]string(nil), settings.CategoryIDs...)
 		}

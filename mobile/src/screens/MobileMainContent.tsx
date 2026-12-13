@@ -231,6 +231,10 @@ export function MobileMainContent({
           buttonFeedback={common.buttonFeedback}
           onInsertReference={knowledge.onInsertReference}
           knowledge={{
+            readOnly: knowledge.readOnly,
+            documentCatalog: knowledge.documentCatalog,
+            documentCursor: knowledge.documentCursor,
+            onReadCitation: knowledge.onReadCitation,
             activeSession: knowledge.activeSession,
             categories: knowledge.categories,
             documentImportStatus: knowledge.documentImportStatus,

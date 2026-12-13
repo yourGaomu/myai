@@ -43,6 +43,7 @@ func (service ContextService) Prepare(ctx context.Context, command retrievalcomm
 	response, err := service.Search.Search(ctx, searchcommand.Search{
 		Text: input, KnowledgeBaseIDs: settings.KnowledgeBaseIDs,
 		CategoryIDs: settings.CategoryIDs, TopK: settings.TopK, Strict: false,
+		SessionKnowledgeBaseIDs: settings.KnowledgeBaseIDs,
 	})
 	if err != nil {
 		return retrievalresult.Context{Triggered: true, Query: input}, err

@@ -92,6 +92,7 @@ func knowledgeSearchPayload(query string, result searchresult.Search) protocol.K
 	for _, hit := range result.Hits {
 		payload.Hits = append(payload.Hits, protocol.KnowledgeSearchHit{
 			KnowledgeBaseID: hit.KnowledgeBaseID, DocumentID: hit.DocumentID, ChunkID: hit.ChunkID,
+			VersionID: hit.VersionID, Revision: hit.Revision,
 			Text: hit.Text, SourceName: hit.SourceName, SourceLocation: hit.SourceLocation,
 			Score: hit.Score, Rank: hit.Rank, Channel: string(hit.Channel), Origin: string(hit.Origin),
 		})

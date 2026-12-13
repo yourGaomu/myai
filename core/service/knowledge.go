@@ -16,13 +16,22 @@ import (
 	searchapi "myai/core/application/knowledge/search/api"
 	searchcommand "myai/core/application/knowledge/search/command"
 	searchresult "myai/core/application/knowledge/search/result"
+	knowledgeport "myai/core/port/knowledge"
 )
 
 type KnowledgeService struct {
+	Remote    knowledgeport.KnowledgeMCPService
 	Catalog   catalogapi.Service
 	Query     queryapi.Service
 	Search    searchapi.Service
 	Documents documentapi.Service
+}
+
+func (service *KnowledgeService) KnowledgeMCP() knowledgeport.KnowledgeMCPService {
+	if service == nil {
+		return nil
+	}
+	return service.Remote
 }
 
 func (service *KnowledgeService) IngestDocument(ctx context.Context, command documentcommand.Ingest) (documentresult.Ingest, error) {

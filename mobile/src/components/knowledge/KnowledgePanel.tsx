@@ -20,6 +20,10 @@ import { radius, weight } from "../../constants/theme";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
 
 export type KnowledgePanelProps = {
+  readOnly: boolean;
+  documentCatalog: boolean;
+  documentCursor: string;
+  onReadCitation: (hit: import("../../protocol").KnowledgeCitation) => void;
   activeSession?: SessionSummary;
   buttonFeedback: ButtonFeedback;
   categories: KnowledgeCategory[];
@@ -38,7 +42,7 @@ export type KnowledgePanelProps = {
   onMoveCategory: (categoryID: string, parentID?: string) => boolean;
   onReconcileDocumentImport: () => boolean;
   onRefresh: () => void;
-  onRefreshDocuments: () => void;
+  onRefreshDocuments: (query?: string, cursor?: string) => void;
   onRetryDocument: (knowledgeBaseID: string, jobID: string) => void;
   onSearch: (query: string, settings?: RAGSettings) => boolean;
   onSelectKnowledgeBase: (knowledgeBaseID: string) => void;
@@ -56,6 +60,10 @@ export type KnowledgePanelProps = {
 type DetailTab = "search" | "config";
 
 export function KnowledgePanel({
+  readOnly,
+  documentCatalog,
+  documentCursor,
+  onReadCitation,
   activeSession,
   buttonFeedback,
   categories,
@@ -94,6 +102,8 @@ export function KnowledgePanel({
   const [detailTab, setDetailTab] = useState<DetailTab | null>(null);
   const [filterText, setFilterText] = useState("");
   const [semanticQuery, setSemanticQuery] = useState("");
+  const [documentQuery, setDocumentQuery] = useState("");
+  const [appliedDocumentQuery, setAppliedDocumentQuery] = useState("");
   const [showCatalogManagement, setShowCatalogManagement] = useState(false);
   const [showSessionRAG, setShowSessionRAG] = useState(false);
   const [categoryName, setCategoryName] = useState("");
@@ -124,6 +134,11 @@ export function KnowledgePanel({
   const settings = normalizeRAG(activeSession?.rag);
   const [topKDraft, setTopKDraft] = useState(String(settings.top_k));
   const canUpdateRAG = Boolean(activeSession);
+  const baseInScope = Boolean(selectedBase && settings.knowledge_base_ids.includes(selectedBase.id));
+
+  useEffect(() => {
+    if (readOnly && documentCatalog && baseInScope) onRefreshDocuments();
+  }, [activeSession?.id, baseInScope, documentCatalog, onRefreshDocuments, readOnly, selectedID]);
 
   useEffect(() => {
     if (selectedID && sortedBases.some((base) => base.id === selectedID)) return;
@@ -140,6 +155,8 @@ export function KnowledgePanel({
   }, [pendingSettings, settings.top_k]);
 
   const selectBase = (knowledgeBaseID: string) => {
+    setDocumentQuery("");
+    setAppliedDocumentQuery("");
     setSelectedID(knowledgeBaseID);
     setDetailTab(null);
     onSelectKnowledgeBase(knowledgeBaseID);
@@ -156,13 +173,19 @@ export function KnowledgePanel({
 
   const updateRAG = (next: Partial<RAGSettings>) => {
     if (!canUpdateRAG || pendingSettings) return false;
-    const sent = onSetRAG({ ...settings, ...next });
+    const draft = { ...settings, ...next };
+    if (readOnly) {
+      draft.category_ids = [];
+      draft.knowledge_base_ids = draft.knowledge_base_ids.filter((id) => knowledgeBases.some((base) => base.id === id));
+      draft.top_k = Math.min(draft.top_k, 50);
+    }
+    const sent = onSetRAG(draft);
     if (sent && next.mode) setPendingRAGMode(next.mode);
     return sent;
   };
 
   const commitTopK = () => {
-    const topK = Math.max(1, Number(topKDraft) || 8);
+    const topK = Math.min(readOnly ? 50 : 100, Math.max(1, Math.trunc(Number(topKDraft)) || 8));
     setTopKDraft(String(topK));
     if (topK !== settings.top_k) updateRAG({ top_k: topK });
   };
@@ -178,8 +201,8 @@ export function KnowledgePanel({
       <View style={styles.content}>
         {/* 1. 向量知识库区域 */}
         <View style={styles.protoSectionHeader}>
-          <Text style={styles.protoSectionTitle}>向量知识库</Text>
-          <Pressable
+          <Text style={styles.protoSectionTitle}>{readOnly ? "知识库" : "向量知识库"}</Text>
+          {!readOnly ? <Pressable
             disabled={pendingKnowledge}
             onPress={() => {
               setManagedCategoryID("");
@@ -194,7 +217,7 @@ export function KnowledgePanel({
             }
           >
             <Text style={styles.protoNewKbBtnText}>+ 新建知识库</Text>
-          </Pressable>
+          </Pressable> : null}
         </View>
 
         {message ? <Text style={styles.statusMessage}>{message}</Text> : null}
@@ -203,9 +226,9 @@ export function KnowledgePanel({
         <View style={styles.kbList}>
           {sortedBases.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyCardTitle}>暂无向量知识库</Text>
+              <Text style={styles.emptyCardTitle}>{readOnly ? "暂无可用知识库" : "暂无向量知识库"}</Text>
               <Text style={styles.emptyCardSubtitle}>
-                点击右上角“+ 新建知识库”开始添加
+                {readOnly ? "请检查服务端配置及 Knowledge 授权。" : "点击右上角“+ 新建知识库”开始添加"}
               </Text>
             </View>
           ) : (
@@ -236,16 +259,29 @@ export function KnowledgePanel({
                     </View>
                     <View style={styles.connectedBadge}>
                       <Text style={styles.connectedText}>
-                        {isSelected ? "已连接" : "就绪"}
+                        {readOnly ? (settings.knowledge_base_ids.includes(kb.id) ? "会话已选择" : "会话未选择") : (isSelected ? "已连接" : "就绪")}
                       </Text>
                     </View>
                   </View>
 
                   <Text numberOfLines={2} style={styles.kbDesc}>
-                    {kb.description || "涵盖相关业务文档与向量检索切片数据"}
+                    {kb.description || (readOnly ? "" : "涵盖相关业务文档与向量检索切片数据")}
                   </Text>
 
-                  <View style={styles.kbFooterRow}>
+                  {readOnly ? (
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: settings.knowledge_base_ids.includes(kb.id) }}
+                      disabled={!canUpdateRAG || pendingSettings}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        updateRAG({ knowledge_base_ids: toggleID(settings.knowledge_base_ids, kb.id) });
+                      }}
+                      style={styles.kbManageBtn}
+                    >
+                      <Text style={styles.kbManageBtnText}>{settings.knowledge_base_ids.includes(kb.id) ? "从会话移除" : "加入当前会话"}</Text>
+                    </Pressable>
+                  ) : <View style={styles.kbFooterRow}>
                     <Text style={styles.kbStatText}>
                       {docCount > 0 ? `${docCount} 篇文档` : "文档已同步"}
                     </Text>
@@ -263,7 +299,7 @@ export function KnowledgePanel({
                       <Feather color={palette.ink2} name="sliders" size={14} />
                       <Text style={styles.kbManageBtnText}>管理</Text>
                     </Pressable>
-                  </View>
+                  </View>}
                 </Pressable>
               );
             })
@@ -273,8 +309,8 @@ export function KnowledgePanel({
         {/* 2. 已索引文档区域 */}
         <View style={styles.docPanel}>
           <View style={styles.docPanelHeader}>
-            <Text style={styles.docPanelTitle}>已索引文档</Text>
-            <Pressable
+            <Text style={styles.docPanelTitle}>{readOnly ? "已发布文档" : "已索引文档"}</Text>
+            {!readOnly ? <Pressable
               disabled={uploadDisabled}
               onPress={() => {
                 if (uploadingDocument) {
@@ -294,8 +330,25 @@ export function KnowledgePanel({
               }
             >
               <Text style={styles.uploadDocBtnText}>{uploadingDocument ? "取消上传" : "上传文档"}</Text>
-            </Pressable>
+            </Pressable> : null}
           </View>
+          {readOnly && documentCatalog && baseInScope ? (
+            <View style={styles.toolbarRow}>
+              <TextInput
+                onChangeText={setDocumentQuery}
+                placeholder="按标题筛选"
+                placeholderTextColor={palette.ink4}
+                style={[styles.input, styles.flex]}
+                value={documentQuery}
+                maxLength={200}
+                onSubmitEditing={() => { setAppliedDocumentQuery(documentQuery.trim()); onRefreshDocuments(documentQuery.trim()); }}
+              />
+              <Pressable disabled={pendingKnowledge} onPress={() => { setAppliedDocumentQuery(documentQuery.trim()); onRefreshDocuments(documentQuery.trim()); }}
+                style={({ pressed }) => buttonFeedback(styles.uploadDocBtn, pressed)}>
+                <Text style={styles.uploadDocBtnText}>查找</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {documentImportStatus ? (
             <>
@@ -330,10 +383,10 @@ export function KnowledgePanel({
             </>
           ) : null}
 
-          {documents.length === 0 ? (
+          {(readOnly && (!documentCatalog || !baseInScope)) || documents.length === 0 ? (
             <View style={styles.emptyDocBox}>
               <Text style={styles.emptyDocText}>
-                {selectedBase
+                {readOnly ? (!documentCatalog ? "当前连接尚未开通文档目录。" : !baseInScope ? "将知识库加入当前会话后即可浏览。" : "暂无匹配的已发布文档。") : selectedBase
                   ? "当前知识库暂无文档，可点击右上角“上传文档”"
                   : "请选择或新建一个知识库以查看文档"}
               </Text>
@@ -362,7 +415,7 @@ export function KnowledgePanel({
                     </View>
                     <Text style={styles.docMeta}>
                       {sizeLabel}
-                      {doc.updated_at ? ` · ${formatDate(doc.updated_at)}` : ""}
+                      {readOnly ? (doc.published_at ? ` · ${formatDate(doc.published_at)}` : "") : doc.updated_at ? ` · ${formatDate(doc.updated_at)}` : ""}
                     </Text>
                   </View>
                   <View style={styles.docActions}>
@@ -390,7 +443,7 @@ export function KnowledgePanel({
                           isFailed && styles.docStatusTextFailed,
                         ]}
                       >
-                        {isReady ? "已解析" : isFailed ? "失败" : "解析中"}
+                        {readOnly ? "已发布" : isReady ? "已解析" : isFailed ? "失败" : "解析中"}
                       </Text>
                     </View>
                     {failedJob && selectedBase ? (
@@ -404,7 +457,7 @@ export function KnowledgePanel({
                         <Text style={styles.rowActionText}>重试</Text>
                       </Pressable>
                     ) : null}
-                    <Pressable
+                    {!readOnly ? <Pressable
                       hitSlop={6}
                       onPress={() => {
                         if (selectedBase) onDeleteDocument(selectedBase.id, doc.id);
@@ -412,12 +465,29 @@ export function KnowledgePanel({
                       style={styles.docDeleteBtn}
                     >
                       <Feather color={palette.ink3} name="x" size={14} />
-                    </Pressable>
+                    </Pressable> : null}
                   </View>
                 </View>
               );
             })
           )}
+          {readOnly && documentCatalog && baseInScope && documentCursor ? (
+            <Pressable disabled={pendingKnowledge} onPress={() => onRefreshDocuments(appliedDocumentQuery, documentCursor)}
+              style={({ pressed }) => buttonFeedback(styles.uploadDocBtn, pressed)}>
+              <Text style={styles.uploadDocBtnText}>加载更多</Text>
+            </Pressable>
+          ) : null}
+          {readOnly && baseInScope && selectedBase ? (
+            <SearchPanel
+              buttonFeedback={buttonFeedback}
+              onChangeQuery={setSemanticQuery}
+              onReadCitation={onReadCitation}
+              onSearch={() => onSearch(semanticQuery, { ...settings, category_ids: [], knowledge_base_ids: [selectedBase.id] })}
+              pending={pendingKnowledge}
+              query={semanticQuery}
+              result={searchResult}
+            />
+          ) : null}
         </View>
 
       <View style={styles.sessionSection}>
@@ -1064,6 +1134,7 @@ function SearchPanel({
   buttonFeedback,
   onChangeQuery,
   onInsertReference,
+  onReadCitation,
   onSearch,
   pending,
   query,
@@ -1072,6 +1143,7 @@ function SearchPanel({
   buttonFeedback: ButtonFeedback;
   onChangeQuery: (value: string) => void;
   onInsertReference?: (snippet: string) => void;
+  onReadCitation?: (hit: import("../../protocol").KnowledgeCitation) => void;
   onSearch: () => void;
   pending: boolean;
   query: string;
@@ -1106,14 +1178,18 @@ function SearchPanel({
       {result ? (
         <View style={styles.searchResults}>
           <Text style={styles.meta}>
-            {result.hits.length} 个片段 · {result.profiles.length} 个索引配置
+            {result.hits.length} 个片段{onReadCitation ? "" : ` · ${result.profiles.length} 个索引配置`}
           </Text>
           {result.error ? <Text style={styles.errorText}>{result.error}</Text> : null}
           {result.hits.map((hit) => (
             <View key={hit.chunk_id} style={styles.hitRow}>
               <View style={styles.rowBetween}>
                 <Text style={[styles.hitTitle, styles.flex]}>[{hit.rank}] {hit.source_name || hit.document_id}</Text>
-                {onInsertReference ? (
+                {onReadCitation ? (
+                  <Pressable onPress={() => onReadCitation(hit)} style={({ pressed }) => buttonFeedback(styles.refPillBtn, pressed)}>
+                    <Text style={styles.refPillText}>查看来源</Text>
+                  </Pressable>
+                ) : onInsertReference ? (
                   <Pressable
                     onPress={() =>
                       onInsertReference(`[引用知识库片段 · ${hit.source_name || hit.document_id}]\n${hit.text}`)
