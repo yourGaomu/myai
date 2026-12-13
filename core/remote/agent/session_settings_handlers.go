@@ -182,12 +182,6 @@ func (a *Agent) handleSessionRAGSet(ctx context.Context, conn *websocket.Conn, m
 		return fmt.Errorf("session id is empty")
 	}
 
-	runtime := a.runtimes.get(sessionID)
-	runtime.mu.Lock()
-	defer runtime.mu.Unlock()
-	a.requestMu.Lock()
-	defer a.requestMu.Unlock()
-
 	settings := session.RAGSettings{
 		Mode: session.RetrievalMode(payload.Mode), KnowledgeBaseIDs: payload.KnowledgeBaseIDs,
 		CategoryIDs: payload.CategoryIDs, TopK: payload.TopK,
@@ -200,10 +194,17 @@ func (a *Agent) handleSessionRAGSet(ctx context.Context, conn *websocket.Conn, m
 		if len(settings.CategoryIDs) != 0 || settings.TopK > knowledgeport.MaxKnowledgeTopK {
 			return &knowledgeport.RemoteKnowledgeError{Code: "validation_failed"}
 		}
-		if err := remote.ValidateSelected(settings.KnowledgeBaseIDs); err != nil {
+		if err := remote.ValidateSelected(ctx, settings.KnowledgeBaseIDs); err != nil {
 			return err
 		}
 	}
+
+	runtime := a.runtimes.get(sessionID)
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	a.requestMu.Lock()
+	defer a.requestMu.Unlock()
+
 	if err := a.chatService.SetRAGSettingsForSession(ctx, sessionID, settings); err != nil {
 		return err
 	}

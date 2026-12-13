@@ -7,12 +7,12 @@ MyAI 可以把独立 Knowledge 服务作为只读知识源接入，不再把新�
 ```text
 手机知识库面板 ── Relay ── Agent ── Knowledge MCP
 聊天检索工具 ────────────────────────┘
-会话选择的库 ID ∩ Agent 配置的库 ID 白名单
+会话选择的库 ∩ Knowledge Token 授权范围 ∩ 固定白名单（如有配置）
 ```
 
 手机端保留原来的知识库入口，但远端模式只读：用户可以查看授权库、选择当前会话使用的库、浏览已发布文档、按标题筛选和分页、执行检索并查看来源片段。上传、删除、索引配置和分类编辑只适用于本地知识库模式，不会写入 Knowledge 服务。
 
-Agent 通过 MCP 的 `list_knowledge_bases`、`list_knowledge_documents`、`search_knowledge`、`read_source` 和 `read_chunk_context` 与 Knowledge 通信。原始 MCP 工具仅由主机调用，不会直接暴露给模型；聊天使用 MyAI 的 `knowledge_search` 工具。每次搜索都受 Agent 级库 ID 白名单和会话勾选范围限制。会话请求未选择知识库时，搜索不会发到 Knowledge。
+Agent 通过 MCP 的 `list_knowledge_bases`、`list_knowledge_documents`、`search_knowledge`、`read_source` 和 `read_chunk_context` 与 Knowledge 通信。原始 MCP 工具仅由主机调用，不会直接暴露给模型；聊天使用 MyAI 的 `knowledge_search` 工具。会话未选择知识库时，搜索不会发到 Knowledge。
 
 `read_chunk_context` 可用时，手机引用详情展示匹配片段和相邻片段；只有 `read_source` 可用时则展示引用正文。Knowledge 返回 `source_changed` 时，旧版本引用要求重新检索；同版本修订时展示最新正文。来源撤下、失去授权和 MCP 工具错误均通过 Relay 显示为明确错误，不返回原始后端错误正文。
 
@@ -25,7 +25,7 @@ Agent 通过 MCP 的 `list_knowledge_bases`、`list_knowledge_documents`、`sear
 KNOWLEDGE_MCP_URL=
 # Agent 专用的只读个人 Token；不要配置在手机端。
 KNOWLEDGE_MCP_TOKEN=
-# MyAI 允许用户选择的知识库 UUID，逗号分隔。
+# token：跟随 Token 授权；也可用逗号分隔的 UUID 固定范围；留空不授权。
 KNOWLEDGE_MCP_ALLOWED_KB_IDS=
 # 可选；用于生成 Knowledge 控制台文档链接的空间 UUID。
 KNOWLEDGE_MCP_SPACE_ID=
@@ -33,9 +33,11 @@ KNOWLEDGE_MCP_SPACE_ID=
 
 设置 `KNOWLEDGE_MCP_URL` 时，如果 `mcp.servers` 中没有同名服务，MyAI 自动注册只读、非必需的 `myai-knowledge` HTTP MCP；Authorization 使用 `Bearer ${KNOWLEDGE_MCP_TOKEN}`。显式同名 YAML 声明优先，包括 `disabled: true`。若 URL 为空则不启用远端接入，MyAI 继续使用已有本地知识库初始化流程。
 
-`KNOWLEDGE_MCP_ALLOWED_KB_IDS` 必须列出要在手机端显示、允许会话使用的 UUID。Agent 先按该列表过滤服务端目录，再在每个会话请求时检查用户是否已配对、会话归属及会话选择范围。Token 本身也应只授权对应的知识库和必需工具；MyAI 的白名单不替代 Knowledge 服务端鉴权。若需要显示完整文档链接，可设置 `KNOWLEDGE_MCP_SPACE_ID`；未设置时仍可查看 MCP 返回的来源片段。
+`KNOWLEDGE_MCP_ALLOWED_KB_IDS=token` 启用「跟随 Token 授权」。Token 必须开通 `list_knowledge_bases`。以后在 Knowledge 新建库并授权给该 Token，手机刷新知识库页面就能看到，无需改 Agent 配置或重启。新库需要用户加入当前会话才会用于检索。保存会话选库时，Agent 会根据最新目录校验；搜索、文档目录和来源读取只接受会话已选的库，并由 Knowledge 逐次复核 Token 权限。已从 Token 撤销的库会在刷新后消失，即使旧会话里仍然选着也无法重新读取其内容。
 
-运行容器时需确保这些变量已传入 Agent 服务。修改变量后重建或重启 Agent 容器；MCP 热重载不会重新读取宿主机 Compose 环境。缺少凭据、服务暂时不可用或首次未批准信任时，知识库请求会明确失败，普通聊天仍可使用。
+如需固定 Agent 可访问的范围，可以填写逗号分隔的 UUID 白名单；留空仍表示不允许任何库。`token` 必须单独填写，不能与 UUID 混用。连接到同一 Agent 的配对客户端共用这枚 Token，请按这些客户端应有的权限授予知识库和只读工具。`KNOWLEDGE_MCP_SPACE_ID` 可选，未设置时仍可查看 MCP 返回的来源片段。
+
+首次在 Compose 切换模式时需重建 Agent 容器以读取新的环境变量，单纯 `restart` 不会注入新值。启用 `token` 模式后，仅修改 Knowledge 中的库授权不需要重建或重启。缺少凭据、服务暂时不可用或首次未批准信任时，知识库请求会明确失败，普通聊天仍可使用。
 
 ## HTTP MCP 信任
 

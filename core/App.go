@@ -438,8 +438,7 @@ func (app *Application) InitKnowledgeStorage() {
 			continue
 		}
 		app.mcpManager = mcp.NewManager(mcp.Config{})
-		libraries := strings.FieldsFunc(os.Getenv("KNOWLEDGE_MCP_ALLOWED_KB_IDS"), func(r rune) bool { return r == ',' })
-		remote, err := knowledgemcp.New(app.mcpManager, libraries, os.Getenv("KNOWLEDGE_MCP_SPACE_ID"))
+		remote, err := knowledgemcp.New(app.mcpManager, os.Getenv("KNOWLEDGE_MCP_ALLOWED_KB_IDS"), os.Getenv("KNOWLEDGE_MCP_SPACE_ID"))
 		if err != nil {
 			panic(err)
 		}

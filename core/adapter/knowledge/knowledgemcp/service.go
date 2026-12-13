@@ -24,6 +24,8 @@ import (
 const (
 	MaxBases = knowledgeport.MaxKnowledgeBases
 	MaxTopK  = knowledgeport.MaxKnowledgeTopK
+
+	catalogTimeout = 15 * time.Second
 )
 
 type Error = knowledgeport.RemoteKnowledgeError
@@ -34,33 +36,62 @@ type Chunk = knowledgeport.RemoteKnowledgeChunk
 type Source = knowledgeport.RemoteKnowledgeSource
 
 type Service struct {
-	manager *mcp.Manager
-	allowed map[string]struct{}
-	spaceID string
+	manager     *mcp.Manager
+	allowed     map[string]struct{}
+	followToken bool
+	spaceID     string
 }
 
 var _ knowledgeport.KnowledgeMCPService = (*Service)(nil)
 
-func New(manager *mcp.Manager, allowed []string, spaceID string) (*Service, error) {
-	s := &Service{manager: manager, allowed: make(map[string]struct{}, len(allowed)), spaceID: strings.TrimSpace(spaceID)}
-	for _, id := range allowed {
+func New(manager *mcp.Manager, scope, spaceID string) (*Service, error) {
+	s := &Service{
+		manager: manager, allowed: make(map[string]struct{}),
+		followToken: strings.TrimSpace(scope) == "token", spaceID: strings.TrimSpace(spaceID),
+	}
+	if s.spaceID != "" && !validID(s.spaceID) {
+		return nil, &Error{Code: "invalid_library_configuration"}
+	}
+	if s.followToken {
+		return s, nil
+	}
+	for _, id := range strings.FieldsFunc(scope, func(r rune) bool { return r == ',' }) {
 		id = strings.ToLower(strings.TrimSpace(id))
 		if !validID(id) {
 			return nil, &Error{Code: "invalid_library_configuration"}
 		}
 		s.allowed[id] = struct{}{}
 	}
-	if s.spaceID != "" && !validID(s.spaceID) {
-		return nil, &Error{Code: "invalid_library_configuration"}
-	}
 	return s, nil
 }
 
-func (s *Service) ValidateSelected(ids []string) error {
+func (s *Service) ValidateSelected(ctx context.Context, ids []string) error {
+	if err := s.validateIDs(ids); err != nil || !s.followToken || len(ids) == 0 {
+		return err
+	}
+	bases, _, err := s.ListBases(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !slices.ContainsFunc(bases, func(base Base) bool { return base.ID == id }) {
+			return &Error{Code: "access_denied"}
+		}
+	}
+	return nil
+}
+
+func (s *Service) validateIDs(ids []string) error {
 	if len(ids) > MaxBases {
 		return &Error{Code: "validation_failed"}
 	}
 	for _, id := range ids {
+		if s.followToken {
+			if !validID(id) {
+				return &Error{Code: "validation_failed"}
+			}
+			continue
+		}
 		if _, ok := s.allowed[id]; !ok {
 			return &Error{Code: "access_denied"}
 		}
@@ -69,7 +100,9 @@ func (s *Service) ValidateSelected(ids []string) error {
 }
 
 func (s *Service) checkScope(selected, requested []string) error {
-	if err := s.ValidateSelected(requested); err != nil {
+	// Knowledge checks the Token again on every content request. Do not fetch
+	// the whole catalog for each search or source read.
+	if err := s.validateIDs(requested); err != nil {
 		return err
 	}
 	for _, id := range requested {
@@ -81,19 +114,22 @@ func (s *Service) checkScope(selected, requested []string) error {
 }
 
 func (s *Service) ListBases(ctx context.Context) ([]Base, bool, error) {
-	if len(s.allowed) == 0 {
+	if !s.followToken && len(s.allowed) == 0 {
 		return []Base{}, false, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
+	defer cancel()
 	lease, err := s.acquire(ctx)
 	if err != nil {
 		return nil, false, err
 	}
 	defer lease.Close()
 	bases := make([]Base, 0, len(s.allowed))
+	seen := make(map[string]bool)
 	cursors := map[string]bool{}
 	list := Page[wireBase]{}
+	limit := 20
 	for {
-		limit := 20
 		cursor := list.NextCursor
 		for {
 			list = Page[wireBase]{}
@@ -104,16 +140,24 @@ func (s *Service) ListBases(ctx context.Context) ([]Base, bool, error) {
 				break
 			}
 			if limit == 1 {
+				if len(list.Items) == 1 {
+					// Only the description was shortened; no library was dropped.
+					break
+				}
 				return nil, false, &Error{Code: "response_budget_exceeded"}
 			}
 			limit = max(1, limit/2)
 		}
 		for _, item := range list.Items {
-			if _, ok := s.allowed[item.ID]; ok && !slices.ContainsFunc(bases, func(base Base) bool { return base.ID == item.ID }) {
+			if !validID(item.ID) {
+				return nil, false, &Error{Code: "invalid_response"}
+			}
+			if _, allowed := s.allowed[item.ID]; (s.followToken || allowed) && !seen[item.ID] {
+				seen[item.ID] = true
 				bases = append(bases, Base{ID: item.ID, Name: item.Name, Description: item.Description})
 			}
 		}
-		if list.NextCursor == "" || len(bases) == len(s.allowed) {
+		if list.NextCursor == "" || (!s.followToken && len(bases) == len(s.allowed)) {
 			return bases, lease.HasTool("list_knowledge_documents"), nil
 		}
 		if cursors[list.NextCursor] {

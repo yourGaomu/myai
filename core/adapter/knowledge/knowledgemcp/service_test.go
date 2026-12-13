@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -115,7 +116,7 @@ func TestKnowledgeMCPScopesCallsAndHandlesCitationChanges(t *testing.T) {
 	if status.InventoryToolCount != 4 || status.ExposedToolCount != 0 {
 		t.Fatalf("knowledge tools must be host-only: %+v", status)
 	}
-	s, err := New(manager, []string{a, b}, "")
+	s, err := New(manager, a+","+b, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +171,173 @@ func TestKnowledgeMCPScopesCallsAndHandlesCitationChanges(t *testing.T) {
 	}
 }
 
+func TestFollowTokenDiscoversScopeChangesWithoutRestart(t *testing.T) {
+	const a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	const chunk = "11111111-1111-4111-8111-111111111111"
+	var phase, catalogCalls, searchCalls, sourceCalls, documentCalls atomic.Int32
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			ID     int64  `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+				Args struct {
+					Cursor   string   `json:"cursor"`
+					PageSize int      `json:"page_size"`
+					IDs      []string `json:"kb_ids"`
+					ID       string   `json:"kb_id"`
+				} `json:"arguments"`
+			} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var result string
+		switch request.Method {
+		case "initialize":
+			result = `{"protocolVersion":"2025-06-18","serverInfo":{"name":"myai-knowledge","version":"test"}}`
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+			return
+		case "tools/list":
+			result = `{"tools":[{"name":"list_knowledge_bases"},{"name":"list_knowledge_documents"},{"name":"search_knowledge"},{"name":"read_source"}]}`
+		case "tools/call":
+			args := request.Params.Args
+			const denied = `{"isError":true,"structuredContent":{"error_code":"access_denied"}}`
+			switch request.Params.Name {
+			case "list_knowledge_bases":
+				catalogCalls.Add(1)
+				var page string
+				if args.Cursor == a && phase.Load() == 1 && args.PageSize <= 10 {
+					page = `{"items":[{"id":"` + b + `","name":"B"}],"next_cursor":null}`
+				} else if args.Cursor == "" {
+					switch phase.Load() {
+					case 0:
+						page = `{"items":[{"id":"` + a + `","name":"A"}]}`
+					case 1:
+						if args.PageSize > 10 {
+							// The server dropped B to fit the budget but its cursor still points to the original page boundary.
+							page = `{"items":[{"id":"` + a + `","name":"A"}],"truncated":true}`
+						} else {
+							page = `{"items":[{"id":"` + a + `","name":"A"}],"next_cursor":"` + a + `"}`
+						}
+					case 2:
+						page = `{"items":[{"id":"` + a + `","name":"A"}]}`
+					}
+				}
+				result = `{"structuredContent":` + page + `}`
+			case "search_knowledge":
+				searchCalls.Add(1)
+				if !slices.Equal(args.IDs, []string{b}) {
+					t.Errorf("unexpected search scope %v", args.IDs)
+				}
+				result = `{"structuredContent":{"hits":[]}}`
+				if phase.Load() != 1 {
+					result = denied
+				}
+			case "read_source":
+				sourceCalls.Add(1)
+				result = denied
+			case "list_knowledge_documents":
+				documentCalls.Add(1)
+				result = denied
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": json.RawMessage(result)}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer endpoint.Close()
+	ctx := context.Background()
+	manager := mcp.NewManager(mcp.Config{Servers: []mcp.ServerConfig{{
+		Name: mcp.KnowledgeServerName, URL: endpoint.URL, TrustWorkspace: t.TempDir(), Trust: &trust.Policy{Allow: true},
+	}}})
+	defer manager.Close()
+	if err := manager.RegisterAll(ctx, tool.NewRegisterTools()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(manager, "token", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCatalog := func(want ...string) {
+		t.Helper()
+		bases, directory, err := s.ListBases(ctx)
+		var ids []string
+		for _, base := range bases {
+			ids = append(ids, base.ID)
+		}
+		if err != nil || !directory || !slices.Equal(ids, want) {
+			t.Fatalf("catalog: got %v, directory %t, err %v; want %v", ids, directory, err, want)
+		}
+	}
+	assertDenied := func(err error) {
+		t.Helper()
+		var remoteErr *Error
+		if !errors.As(err, &remoteErr) || remoteErr.Code != "access_denied" {
+			t.Fatalf("expected access_denied, got %v", err)
+		}
+	}
+	assertCatalog(a)
+	assertDenied(s.ValidateSelected(ctx, []string{b}))
+	phase.Store(1)
+	assertCatalog(a, b)
+	if err := s.ValidateSelected(ctx, []string{b}); err != nil {
+		t.Fatalf("newly granted library could not be selected: %v", err)
+	}
+	_, err = s.Search(ctx, searchcommand.Search{Text: "query", SessionKnowledgeBaseIDs: []string{a}, KnowledgeBaseIDs: []string{b}})
+	assertDenied(err)
+	_, err = s.ListDocuments(ctx, []string{a}, b, "", "")
+	assertDenied(err)
+	_, err = s.ReadCitation(ctx, []string{a}, Citation{KnowledgeBaseID: b, ChunkID: chunk})
+	assertDenied(err)
+	if searchCalls.Load()+sourceCalls.Load()+documentCalls.Load() != 0 {
+		t.Fatal("content request escaped the current session scope")
+	}
+	before := catalogCalls.Load()
+	selected := []string{b}
+	search := searchcommand.Search{Text: "query", SessionKnowledgeBaseIDs: selected}
+	if _, err := s.Search(ctx, search); err != nil {
+		t.Fatalf("could not search selected library: %v", err)
+	}
+	phase.Store(2)
+	_, err = s.Search(ctx, search)
+	assertDenied(err)
+	_, err = s.ListDocuments(ctx, selected, b, "", "")
+	assertDenied(err)
+	_, err = s.ReadCitation(ctx, selected, Citation{KnowledgeBaseID: b, ChunkID: chunk})
+	assertDenied(err)
+	if searchCalls.Load() != 2 || sourceCalls.Load() != 1 || documentCalls.Load() != 1 || catalogCalls.Load() != before {
+		t.Fatal("content calls did not rely on upstream authorization independently of the catalog")
+	}
+	assertCatalog(a)
+	assertDenied(s.ValidateSelected(ctx, selected))
+}
+
+func TestKnowledgeScopeRequiresExplicitTokenMode(t *testing.T) {
+	const kb = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	ctx := context.Background()
+	s, err := New(nil, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bases, _, err := s.ListBases(ctx); err != nil || len(bases) != 0 {
+		t.Fatalf("empty config must expose no libraries: %v / %v", bases, err)
+	}
+	var remoteErr *Error
+	if err := s.ValidateSelected(ctx, []string{kb}); !errors.As(err, &remoteErr) || remoteErr.Code != "access_denied" {
+		t.Fatalf("empty config must deny selections: %v", err)
+	}
+	for _, scope := range []string{"token," + kb, "tokne"} {
+		if _, err := New(nil, scope, ""); !errors.As(err, &remoteErr) || remoteErr.Code != "invalid_library_configuration" {
+			t.Fatalf("invalid scope %q accepted: %v", scope, err)
+		}
+	}
+}
+
 func TestReadSourceFallbackMapsVersionChangeAndCurrentSource(t *testing.T) {
 	const kb = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	const chunk = "11111111-1111-4111-8111-111111111111"
@@ -218,7 +386,7 @@ func TestReadSourceFallbackMapsVersionChangeAndCurrentSource(t *testing.T) {
 	if err := manager.RegisterAll(context.Background(), tool.NewRegisterTools()); err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(manager, []string{kb}, "")
+	s, err := New(manager, kb, "")
 	if err != nil {
 		t.Fatal(err)
 	}
