@@ -30,6 +30,46 @@ import (
 	tooldef "myai/core/tool/tool"
 )
 
+type panickingGenerationService struct{}
+
+func (panickingGenerationService) Generate(context.Context, generationcommand.GenerationTask) (generationresult.GenerationResponse, error) {
+	panic("synthetic plan step panic")
+}
+
+func TestPlanStepPanicFailsBothPlanAndAgentRun(t *testing.T) {
+	ctx := context.Background()
+	current := &session.Session{
+		ID: "session-1", Model: "model-1",
+		CurrentPlan: &agentplan.Plan{
+			ID: "plan-1", SessionID: "session-1", Goal: "finish the task", Status: agentplan.StatusApproved,
+			Steps: []agentplan.Step{{ID: "step-1", Order: 1, Title: "implement", Status: agentplan.StepStatusPending}},
+		},
+	}
+	repository := agentrunmemory.New()
+	execution := ExecutionService{
+		Models: fakeModelProvider{}, Sessions: fakeSessionLoader{current: current},
+		Messages: fakeMessageAppender{current: current}, Generation: panickingGenerationService{},
+		Runs: agentrunservice.CommandService{Repository: repository, IDs: &planRunIDs{}},
+	}
+	if _, err := execution.Execute(ctx, plancommand.Execute{SessionID: current.ID}, nil); err == nil {
+		t.Fatal("expected plan execution panic to return an error")
+	}
+	if current.CurrentPlan == nil || current.CurrentPlan.Status != agentplan.StatusFailed || current.CurrentPlan.Steps[0].Status != agentplan.StepStatusFailed {
+		t.Fatalf("panic left the plan in a nonterminal state: %+v", current.CurrentPlan)
+	}
+	run, err := repository.GetRun(ctx, "run-id-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := repository.ListEvents(ctx, []string{run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != domainagentrun.StatusFailed || len(events) == 0 || events[len(events)-1].Type != domainagentrun.EventTypeFailed {
+		t.Fatalf("panic did not produce one failed AgentRun terminal state: run=%+v events=%+v", run, events)
+	}
+}
+
 func TestExecutionContinuesWhenAgentRunAppendTimesOut(t *testing.T) {
 	current := &session.Session{
 		ID: "session-1", Model: "model-1",

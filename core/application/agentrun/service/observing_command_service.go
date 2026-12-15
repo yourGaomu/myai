@@ -39,12 +39,17 @@ func (service ObservingCommandService) ReplaceEventContent(ctx context.Context, 
 }
 
 func (service ObservingCommandService) Finish(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, error) {
+	run, _, err := service.FinishOnce(ctx, command)
+	return run, err
+}
+
+func (service ObservingCommandService) FinishOnce(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, bool, error) {
 	if service.Inner == nil {
-		return domainagentrun.Run{}, errors.New("agent run command service is nil")
+		return domainagentrun.Run{}, false, errors.New("agent run command service is nil")
 	}
-	run, err := service.Inner.Finish(ctx, command)
-	if err == nil && service.Observer != nil {
+	run, committed, err := service.Inner.FinishOnce(ctx, command)
+	if err == nil && committed && service.Observer != nil {
 		service.Observer.AgentRunCompleted(context.WithoutCancel(ctx), run)
 	}
-	return run, err
+	return run, committed, err
 }

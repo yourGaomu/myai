@@ -14,6 +14,7 @@ type CommandService interface {
 	Append(ctx context.Context, command agentruncommand.Append) (domainagentrun.Event, error)
 	ReplaceEventContent(ctx context.Context, command agentruncommand.ReplaceEventContent) error
 	Finish(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, error)
+	FinishOnce(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, bool, error)
 }
 
 type QueryService interface {

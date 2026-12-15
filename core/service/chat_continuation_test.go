@@ -362,17 +362,23 @@ func TestBackgroundStreamIdentitySequenceAndSlowSubscriber(t *testing.T) {
 	stream.OnRunCompleted(domainagentrun.Run{ID: "run", Status: domainagentrun.StatusSucceeded})
 	finish(ChatResponse{MessageID: "assistant-history-row", Result: llm.ChatResult{Content: "hello"}}, nil)
 	var previous uint64
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		e := <-fast
-		if e.Sequence <= previous || e.SessionID != "parent" || e.RunID != "run" || e.TurnID != stream.CorrelationID {
+		if e.Sequence <= previous || e.SessionID != "parent" || e.TurnID != stream.CorrelationID {
 			t.Fatalf("invalid event: %#v", e)
 		}
 		wantID := ""
-		if i == 2 {
+		if i == 3 {
 			wantID = "assistant-history-row"
 		}
 		if e.MessageID != wantID {
 			t.Fatalf("message ID must belong to completion only: %#v", e)
+		}
+		if i == 2 && (e.Kind != "run_completed" || e.RunID != "run") {
+			t.Fatalf("run completion event missing identity: %#v", e)
+		}
+		if i == 3 && (e.Kind != "completed" || e.RunID != "") {
+			t.Fatalf("turn completion event must be separate: %#v", e)
 		}
 		previous = e.Sequence
 	}

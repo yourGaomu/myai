@@ -13,7 +13,7 @@ import (
 func TestRunAndEventRoundTrip(t *testing.T) {
 	finishedAt := time.Date(2026, 7, 31, 2, 3, 4, 0, time.UTC)
 	run := domainagentrun.Run{
-		ID: "run-1", RequestID: "request-1", SessionID: "session-1", Kind: domainagentrun.KindPlan,
+		ID: "run-1", OwnerID: "runtime-1", RequestID: "request-1", SessionID: "session-1", Kind: domainagentrun.KindPlan,
 		Title: "Plan", Reason: "approved", Status: domainagentrun.StatusFailed, CurrentStep: 1,
 		TotalSteps: 3, LastSequence: 7, ErrorMessage: "failed", StartedAt: finishedAt.Add(-time.Minute), FinishedAt: &finishedAt,
 	}

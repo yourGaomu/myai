@@ -2,6 +2,7 @@ package agentrun
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -43,17 +44,45 @@ func (r *Repository) GetRun(_ context.Context, runID string) (domainagentrun.Run
 	return cloneRun(run), nil
 }
 
-func (r *Repository) ListRunning(_ context.Context) ([]domainagentrun.Run, error) {
+func (r *Repository) ListRunning(_ context.Context, ownerID string) ([]domainagentrun.Run, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	items := make([]domainagentrun.Run, 0)
 	for _, run := range r.runs {
-		if run.Status == domainagentrun.StatusRunning {
+		if run.Status == domainagentrun.StatusRunning && (ownerID == "" || run.OwnerID == ownerID) {
 			items = append(items, cloneRun(run))
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].StartedAt.Before(items[j].StartedAt) })
 	return items, nil
+}
+
+func (r *Repository) FinalizeRun(_ context.Context, run domainagentrun.Run, event domainagentrun.Event) (domainagentrun.Run, bool, error) {
+	if err := run.Validate(); err != nil {
+		return domainagentrun.Run{}, false, err
+	}
+	if err := event.Validate(); err != nil {
+		return domainagentrun.Run{}, false, err
+	}
+	if run.ID != event.RunID || run.SessionID != event.SessionID || !run.IsTerminal() {
+		return domainagentrun.Run{}, false, errors.New("invalid agent run finalization")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ensureMaps()
+	current, exists := r.runs[run.ID]
+	if !exists {
+		return domainagentrun.Run{}, false, agentrunport.ErrNotFound
+	}
+	if current.IsTerminal() {
+		return cloneRun(current), false, nil
+	}
+	if event.Sequence != current.LastSequence+1 || run.LastSequence != event.Sequence {
+		return cloneRun(current), false, nil
+	}
+	r.runs[run.ID] = cloneRun(run)
+	r.events[run.ID] = append(r.events[run.ID], event)
+	return cloneRun(run), true, nil
 }
 
 func (r *Repository) NextEventSequence(_ context.Context, runID string) (int64, error) {
@@ -64,6 +93,9 @@ func (r *Repository) NextEventSequence(_ context.Context, runID string) (int64, 
 	if !ok {
 		return 0, agentrunport.ErrNotFound
 	}
+	if run.Status != domainagentrun.StatusRunning {
+		return 0, agentrunport.ErrNotRunning
+	}
 	run.LastSequence++
 	r.runs[run.ID] = run
 	return run.LastSequence, nil
@@ -73,8 +105,12 @@ func (r *Repository) SaveEvent(_ context.Context, event domainagentrun.Event) er
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ensureMaps()
-	if _, ok := r.runs[event.RunID]; !ok {
+	run, ok := r.runs[event.RunID]
+	if !ok {
 		return agentrunport.ErrNotFound
+	}
+	if run.IsTerminal() && event.Sequence >= run.LastSequence {
+		return agentrunport.ErrNotRunning
 	}
 	r.events[event.RunID] = append(r.events[event.RunID], event)
 	return nil
@@ -111,6 +147,25 @@ func (r *Repository) ListRuns(_ context.Context, sessionID string, limit int) ([
 	}
 	if len(items) > limit {
 		items = items[:limit]
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].StartedAt.Before(items[j].StartedAt) })
+	return items, nil
+}
+
+func (r *Repository) ListRunsByIDs(_ context.Context, sessionID string, runIDs []string) ([]domainagentrun.Run, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	wanted := make(map[string]struct{}, len(runIDs))
+	for _, runID := range runIDs {
+		if runID = strings.TrimSpace(runID); runID != "" {
+			wanted[runID] = struct{}{}
+		}
+	}
+	items := make([]domainagentrun.Run, 0, len(wanted))
+	for runID := range wanted {
+		if run, ok := r.runs[runID]; ok && run.SessionID == strings.TrimSpace(sessionID) {
+			items = append(items, cloneRun(run))
+		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].StartedAt.Before(items[j].StartedAt) })
 	return items, nil

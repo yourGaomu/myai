@@ -27,12 +27,13 @@ Module._load = function (name, ...args) {
     },
   };
 };
-let useChatMessages, getSubmittedQuestions, useChatActions, latestRegeneratableTurnID, useRemoteMessageHandler, useSubagentState;
+let useChatMessages, getSubmittedQuestions, useChatActions, latestRegeneratableTurnID, useRemoteMessageHandler, useSubagentState, useAgentRunState;
 try {
   ({ useChatMessages, getSubmittedQuestions } = require("../src/hooks/useChatMessages.ts"));
   ({ useChatActions, latestRegeneratableTurnID } = require("../src/hooks/useChatActions.ts"));
   ({ useRemoteMessageHandler } = require("../src/hooks/useRemoteMessageHandler.ts"));
   ({ useSubagentState } = require("../src/hooks/useSubagentState.ts"));
+  ({ useAgentRunState } = require("../src/hooks/useAgentRunState.ts"));
 } finally {
   Module._load = load;
 }
@@ -41,6 +42,17 @@ const { historyMessageToChatItem } = require("../src/utils/chatHistory.ts");
 const { formatCacheRate, promptCacheLabel, promptCacheRate, turnUsageSummary, usageBreakdown } = require("../src/utils/tokenUsage.ts");
 const { findSubagentForLaunch, subagentLaunchState } = require("../src/utils/subagentLaunch.ts");
 const { toolKind } = require("../src/utils/toolDisplay.ts");
+
+function runStateHarness() {
+  const slots = [];
+  let index = 0;
+  nextSlot = (init) => {
+    if (index === slots.length) slots.push(init());
+    return slots[index++];
+  };
+  try { return useAgentRunState(); }
+  finally { nextSlot = undefined; }
+}
 
 function harness() {
   const slots = [];
@@ -81,6 +93,7 @@ function harness() {
       const remote = useRemoteMessageHandler(new Proxy({
         ...state, activeRequestIDRef, requestSessionMapRef, relayScopeRef, sessionIDRef,
         acceptAgentRunList: () => true,
+        getSessionRuns: () => runs,
         applyRunList: (payload) => runs.splice(0, runs.length, ...payload.runs),
       }, { get: (target, key) => target[key] ?? (() => undefined) }));
       const subagents = useSubagentState(sessionID);
@@ -265,6 +278,38 @@ function runSnapshot(runID, requestID, replyID, content, extraEvents = []) {
 }
 
 const agentTurns = (messages, runs) => buildChatTurns(messages, runs).filter((item) => item.type === "agent_turn");
+
+test("explicit run reconciliation settles old snapshots and removes confirmed missing IDs", () => {
+  const state = runStateHarness();
+  const makeRun = (id, status = "running") => ({ id, session_id: "s", kind: "chat", status, started_at: "2025-01-01T00:00:00Z" });
+  state.applyRunStarted({ run: makeRun("old") });
+  state.applyRunStarted({ run: makeRun("missing") });
+  state.applyRunStarted({ run: makeRun("still-running") });
+  state.applyRunList({
+    session_id: "s",
+    runs: [{ run: makeRun("old", "failed"), events: [] }],
+    reconciled_run_ids: ["old", "missing"],
+  });
+  const runs = state.getSessionRuns("s");
+  assert.equal(runs.find(({ run }) => run.id === "old").run.status, "failed");
+  assert.equal(runs.some(({ run }) => run.id === "missing"), false);
+  assert.equal(runs.find(({ run }) => run.id === "still-running").run.status, "running");
+  assert.deepEqual(state.getRunningRunIDs("s"), ["still-running"]);
+});
+
+test("confirmed missing old run ends its stranded assistant stream", () => {
+  const h = harness();
+  const chat = h.render();
+  chat.setSessionPendingRequest("s", "lost-request");
+  chat.appendAssistant("s", "lost-request", "Partial reply");
+  h.runs.push({ run: { id: "lost-run", request_id: "lost-request", session_id: "s", kind: "chat",
+    status: "running", started_at: "2025-01-01T00:00:00Z" }, events: [] });
+  chat.remote({ type: "agent_run_list_result", session_id: "s", request_id: "runs",
+    payload: { session_id: "s", runs: [], reconciled_run_ids: ["lost-run"] } });
+  assert.equal(h.runs[0].run.status, "failed");
+  assert.equal(chat.getSessionChat("s").pendingRequestID, "");
+  assert.equal(chat.getSessionChat("s").messages.find((item) => item.requestID === "lost-request").status, "error");
+});
 
 test("a Run snapshot recovers a lost background completion without settling another turn", () => {
   const h = harness();

@@ -98,7 +98,7 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 	}
 
 	runID := agentrunruntime.RunID(ctx)
-	ownsRun := false
+	var started domainagentrun.Run
 	currentStep := 0
 	if runID == "" && s.Runs != nil {
 		run, runErr := s.Runs.Start(ctx, agentruncommand.Start{
@@ -109,11 +109,8 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 			s.reportRunError(runErr)
 		} else {
 			runID = run.ID
-			ownsRun = true
+			started = run
 			ctx = agentrunruntime.WithRunID(ctx, runID)
-			if command.Stream.OnRunStarted != nil {
-				command.Stream.OnRunStarted(run)
-			}
 		}
 	}
 	if command.Stream.OnPlanUpdate != nil {
@@ -125,7 +122,7 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 		}
 	}
 	ctx = agentrunruntime.WithMetadata(ctx, agentrunruntime.Metadata{RunID: runID, ParentRunID: command.ParentRunID, PlanID: currentPlan.ID})
-	if ownsRun {
+	if started.ID != "" {
 		defer func() {
 			status := domainagentrun.StatusSucceeded
 			errorMessage := ""
@@ -136,7 +133,7 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 					status = domainagentrun.StatusPaused
 				}
 			}
-			finished, finishErr := s.Runs.Finish(context.WithoutCancel(ctx), agentruncommand.Finish{
+			finished, committed, finishErr := s.Runs.FinishOnce(context.WithoutCancel(ctx), agentruncommand.Finish{
 				RunID: runID, Status: status, ErrorMessage: errorMessage,
 				CurrentStep: currentStep, TotalSteps: len(currentPlan.Steps),
 			})
@@ -144,10 +141,34 @@ func (s ExecutionService) Execute(ctx context.Context, command plancommand.Execu
 				s.reportRunError(finishErr)
 				return
 			}
-			if command.Stream.OnRunCompleted != nil {
+			if committed && command.Stream.OnRunCompleted != nil {
 				command.Stream.OnRunCompleted(finished)
 			}
 		}()
+	}
+	// Execute before the finish defer, including panics from stream callbacks.
+	defer func() {
+		if failure := recover(); failure != nil {
+			resultErr = fmt.Errorf("plan execution panic: %v", failure)
+			if currentPlan != nil {
+				var recoveryErr error
+				func() {
+					defer func() {
+						if recovery := recover(); recovery != nil {
+							recoveryErr = fmt.Errorf("plan state recovery panic: %v", recovery)
+						}
+					}()
+					failedPlan := s.State.MarkStepFailed(currentPlan, currentStep-1, resultErr.Error())
+					_, recoveryErr = s.savePlanState(context.WithoutCancel(ctx), current, failedPlan, nil)
+				}()
+				if recoveryErr != nil {
+					s.reportRunError(fmt.Errorf("persist failed plan after panic: %w", recoveryErr))
+				}
+			}
+		}
+	}()
+	if started.ID != "" && command.Stream.OnRunStarted != nil {
+		command.Stream.OnRunStarted(started)
 	}
 
 	if currentPlan.Status != agentplan.StatusApproved {

@@ -808,13 +808,10 @@ func (a *Agent) writeJSON(conn *websocket.Conn, message protocol.Message) error 
 	// reasoning、answer、tool event 可能由不同回调触发，WebSocket 写操作必须串行化。
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
-	if message.Type == protocol.TypeAssetImagePreviewResult || message.Type == protocol.TypeMCPDetailResult {
-		// A stalled thumbnail or catalog write must release the shared socket writer.
-		if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-			return err
-		}
-		defer conn.SetWriteDeadline(time.Time{})
+	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return err
 	}
+	defer conn.SetWriteDeadline(time.Time{})
 	return conn.WriteJSON(message)
 }
 

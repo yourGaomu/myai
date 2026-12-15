@@ -138,6 +138,7 @@ type Application struct {
 	redisDb                     *redis.Client
 	store                       persistenceport.Store
 	agentRunRepository          agentrunport.Repository
+	agentRunOwnerID             string
 	memoryStore                 memoryport.Store
 	imageModelRegistry          *imagemodeladapter.Registry
 	imageModelRepository        imagemodelport.Repository
@@ -321,14 +322,13 @@ func (app *Application) InitStore() {
 		}
 	}
 	app.agentRunRepository = agentrunmongo.New(app.mongoDb, database)
-	app.recoverAgentRuns()
 }
 
 func (app *Application) recoverAgentRuns() {
 	if app.agentRunRepository == nil {
 		return
 	}
-	commands := agentrunservice.CommandService{Repository: app.agentRunRepository, IDs: uuidadapter.Generator{}}
+	commands := agentrunservice.CommandService{Repository: app.agentRunRepository, IDs: uuidadapter.Generator{}, OwnerID: app.agentRunOwnerID}
 	if err := commands.RecoverRunning(context.Background()); err != nil {
 		log.Printf("recover interrupted agent runs failed: %v", err)
 	}
@@ -865,6 +865,8 @@ func (app *Application) InitChatService() {
 	if err := app.initPersistenceQueue(); err != nil {
 		panic(fmt.Errorf("init pending persistence journal failed: %w", err))
 	}
+	// Acquire the workspace journal lock before recovering shared AgentRun state.
+	app.recoverAgentRuns()
 	var intentRepository intentport.Store = intentstore.NewMemory()
 	if app.mongoDb != nil {
 		mongoStore, err := intentstore.NewMongo(context.Background(), app.mongoDb, app.properties.Mongo.Database)
@@ -901,6 +903,7 @@ func (app *Application) InitChatService() {
 		DefaultWorkspace:    app.workspace,
 		KnowledgeSearch:     app.knowledgeSearchService,
 		AgentRuns:           app.agentRunRepository,
+		AgentRunOwnerID:     app.agentRunOwnerID,
 		AgentRunObserver:    app.memoryRunObserver(),
 		HistoryStoreFactory: app.HistoryStoreFactory(),
 		PersistenceQueue:    app.persistenceQueue,

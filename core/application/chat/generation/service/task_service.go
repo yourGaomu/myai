@@ -53,7 +53,7 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 	requestID := s.RequestIDs.NewRequestID()
 	//标识 Agent Run，用于运行事件、状态和父子运行关系
 	runID := agentrunruntime.RunID(ctx)
-	ownsRun := false
+	var started domainagentrun.Run
 	//如果当前上下文没有已有 Run，
 	//并且系统配置了 Run 服务，
 	//就创建一个新的 Run。
@@ -74,19 +74,16 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 			s.reportRunError(err)
 		} else {
 			runID = run.ID
-			ownsRun = true
+			started = run
 			ctx = agentrunruntime.WithRunID(ctx, runID)
 			metadata := agentrunruntime.MetadataFrom(ctx)
 			metadata.RunID = runID
 			ctx = agentrunruntime.WithMetadata(ctx, metadata)
-			if command.Stream.OnRunStarted != nil {
-				command.Stream.OnRunStarted(run)
-			}
 		}
 	}
 	//自己创建的 Run，自己负责 Finish
 	//别人传进来的 Run，只使用，不负责结束
-	if ownsRun {
+	if started.ID != "" {
 		defer func() {
 			status := domainagentrun.StatusSucceeded
 			errorMessage := ""
@@ -97,17 +94,27 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 					status = domainagentrun.StatusPaused
 				}
 			}
-			finished, err := s.Runs.Finish(context.WithoutCancel(ctx), agentruncommand.Finish{
+			finished, committed, err := s.Runs.FinishOnce(context.WithoutCancel(ctx), agentruncommand.Finish{
 				RunID: runID, Status: status, ErrorMessage: errorMessage,
 			})
 			if err != nil {
 				s.reportRunError(err)
 				return
 			}
-			if command.Stream.OnRunCompleted != nil {
+			if committed && command.Stream.OnRunCompleted != nil {
 				command.Stream.OnRunCompleted(finished)
 			}
 		}()
+	}
+	// Execute before the finish defer, including panics from stream callbacks.
+	defer func() {
+		if failure := recover(); failure != nil {
+			resultErr = fmt.Errorf("generation panic: %v", failure)
+			response.RunID = runID
+		}
+	}()
+	if started.ID != "" && command.Stream.OnRunStarted != nil {
+		command.Stream.OnRunStarted(started)
 	}
 
 	stream := command.Stream
@@ -157,7 +164,7 @@ func (s TaskService) Generate(ctx context.Context, command generationcommand.Gen
 
 func routeRoleForTask(reason string, current *session.Session, forceChatMode bool) modelroute.Role {
 	switch strings.TrimSpace(reason) {
-	case "autonomous planning", "recover plan":
+	case "autonomous planning", "autonomous planning for execution", "recover plan":
 		return modelroute.RolePlanner
 	case "execute plan step":
 		return modelroute.RoleExecutor
@@ -175,7 +182,7 @@ func runKind(reason string, current *session.Session, forceChatMode bool) domain
 		return domainagentrun.KindRegenerate
 	case "execute plan step":
 		return domainagentrun.KindPlan
-	case "autonomous planning":
+	case "autonomous planning", "autonomous planning for execution":
 		return domainagentrun.KindPlan
 	case "resume parent session from background subagent":
 		return domainagentrun.KindChat
@@ -201,7 +208,7 @@ func (s TaskService) recordCapturedPlan(ctx context.Context, runID string, curre
 	}
 	currentStep := 0
 	title := "Plan ready for review"
-	if strings.TrimSpace(reason) == "autonomous planning" {
+	if strings.TrimSpace(reason) == "autonomous planning for execution" {
 		title = "Plan ready for execution"
 	}
 	if currentPlan.Status == agentplan.StatusDone {

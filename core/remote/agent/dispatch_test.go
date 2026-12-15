@@ -470,6 +470,11 @@ func TestRemoteReplyIDsMatchHistoryAndRunSnapshots(t *testing.T) {
 	if got := uploader.calls.Load(); got != 4 {
 		t.Fatalf("expected one upload per completed turn, got %d", got)
 	}
+	send(protocol.TypeAgentRunList, "reconcile", `{"run_ids":["missing-old-run"]}`)
+	reconciled, err := protocol.DecodePayload[protocol.AgentRunListResultPayload](read(protocol.TypeAgentRunListResult, "reconcile"))
+	if err != nil || len(reconciled.ReconciledRunIDs) != 1 || reconciled.ReconciledRunIDs[0] != "missing-old-run" {
+		t.Fatalf("agent run response did not acknowledge the requested reconciliation IDs: %+v / %v", reconciled, err)
+	}
 }
 
 func TestOperationQueueIsBoundedOrderedAndSkipsCanceledWork(t *testing.T) {

@@ -261,7 +261,6 @@ func (s *ChatService) backgroundStreamForContext(ctx context.Context, sessionID,
 	var mu sync.Mutex
 	var sequence uint64
 	var runID string
-	var finishedRun *domainagentrun.Run
 	var assets []domaintool.SharedAsset
 	identify := func(event BackgroundTurnEvent) BackgroundTurnEvent {
 		if event.Run != nil {
@@ -269,6 +268,9 @@ func (s *ChatService) backgroundStreamForContext(ctx context.Context, sessionID,
 		}
 		sequence++
 		event.TurnID, event.RequestID, event.SessionID, event.RunID, event.Sequence = turnID, requestID, sessionID, runID, sequence
+		if event.Kind == "completed" {
+			event.RunID = ""
+		}
 		return event
 	}
 	emit := func(event BackgroundTurnEvent) {
@@ -288,11 +290,13 @@ func (s *ChatService) backgroundStreamForContext(ctx context.Context, sessionID,
 			trace.RequestBody, trace.ResponseBody = "", ""
 			emit(BackgroundTurnEvent{Kind: "intent_trace", IntentTrace: &trace})
 		},
-		OnRunStarted:   func(run domainagentrun.Run) { emit(BackgroundTurnEvent{Kind: "started", Status: "running", Run: &run}) },
-		OnRunEvent:     func(event domainagentrun.Event) { emit(BackgroundTurnEvent{Kind: "run_event", Event: &event}) },
-		OnRunCompleted: func(run domainagentrun.Run) { mu.Lock(); finishedRun = &run; mu.Unlock() },
-		OnAnswer:       func(text string) { emit(BackgroundTurnEvent{Kind: "delta", Content: text}) },
-		OnReasoning:    func(text string) { emit(BackgroundTurnEvent{Kind: "delta", Reasoning: text}) },
+		OnRunStarted: func(run domainagentrun.Run) { emit(BackgroundTurnEvent{Kind: "started", Status: "running", Run: &run}) },
+		OnRunEvent:   func(event domainagentrun.Event) { emit(BackgroundTurnEvent{Kind: "run_event", Event: &event}) },
+		OnRunCompleted: func(run domainagentrun.Run) {
+			emit(BackgroundTurnEvent{Kind: "run_completed", Status: string(run.Status), Run: &run})
+		},
+		OnAnswer:    func(text string) { emit(BackgroundTurnEvent{Kind: "delta", Content: text}) },
+		OnReasoning: func(text string) { emit(BackgroundTurnEvent{Kind: "delta", Reasoning: text}) },
 		OnAsset: func(asset domaintool.SharedAsset) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -337,7 +341,7 @@ func (s *ChatService) backgroundStreamForContext(ctx context.Context, sessionID,
 		defer mu.Unlock()
 		event := BackgroundTurnEvent{
 			Kind: "completed", Status: status, Error: errorText, MessageID: messageID,
-			Content: response.Result.Content, Reasoning: response.Result.Reasoning, Run: finishedRun,
+			Content: response.Result.Content, Reasoning: response.Result.Reasoning,
 		}
 		if err == nil {
 			event.Assets = assets

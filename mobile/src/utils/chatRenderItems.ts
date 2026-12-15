@@ -416,10 +416,6 @@ export function buildChatTurns(messages: ChatItem[], runs: AgentRunSnapshot[] = 
       if (answer?.content) turn.text = answer.content;
     }
 
-    if (matchingRun?.run.title && (!turn.model || turn.model === "MyAI Agent")) {
-      turn.model = matchingRun.run.title;
-    }
-
     // 4. 计算整轮耗时（优先使用 AgentRun 的 started_at/finished_at，其次使用消息时间戳区间）
     const startCandidates: number[] = [];
     const endCandidates: number[] = [];
@@ -513,7 +509,6 @@ export function buildChatTurns(messages: ChatItem[], runs: AgentRunSnapshot[] = 
         primaryMessageID: message.id,
         requestID: message.requestID,
         runID,
-        model: "MyAI Agent",
         status: "completed",
         reasoning: "",
         tools: [],

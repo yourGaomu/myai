@@ -481,8 +481,9 @@ type BackgroundTurnEventPayload struct {
 }
 
 type AgentRunListPayload struct {
-	SessionID string `json:"session_id,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
+	SessionID string   `json:"session_id,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
+	RunIDs    []string `json:"run_ids,omitempty"`
 }
 
 type AgentRunSnapshot struct {
@@ -491,8 +492,9 @@ type AgentRunSnapshot struct {
 }
 
 type AgentRunListResultPayload struct {
-	SessionID string             `json:"session_id"`
-	Runs      []AgentRunSnapshot `json:"runs"`
+	SessionID        string             `json:"session_id"`
+	Runs             []AgentRunSnapshot `json:"runs"`
+	ReconciledRunIDs []string           `json:"reconciled_run_ids,omitempty"`
 }
 
 type TokenUsage struct {

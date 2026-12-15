@@ -70,13 +70,19 @@ export function useAgentRunState() {
       if (!sessionID) {
         return;
       }
-      updateSession(sessionID, (current) => mergeRunList(payload?.runs || [], current));
+      updateSession(sessionID, (current) => mergeRunList(payload?.runs || [], current, payload?.reconciled_run_ids || []));
     },
     [updateSession],
   );
 
   const getSessionRuns = useCallback((sessionID: string) => {
     return runsRef.current[sessionID.trim()] || [];
+  }, []);
+
+  const getRunningRunIDs = useCallback((sessionID: string) => {
+    return (runsRef.current[sessionID.trim()] || [])
+      .filter((snapshot) => snapshot.run.status === "running")
+      .map((snapshot) => snapshot.run.id);
   }, []);
 
   const hasRunForRequest = useCallback((sessionID: string, requestID?: string) => {
@@ -106,6 +112,7 @@ export function useAgentRunState() {
     applyRunList,
     applyRunStarted,
     getSessionRuns,
+    getRunningRunIDs,
     hasRunForRequest,
     mergeSessionRuns,
     version,
@@ -170,13 +177,14 @@ function runWithEventProgress(run: AgentRun, event: AgentRunEvent): AgentRun {
   };
 }
 
-function mergeRunList(incoming: AgentRunSnapshot[], current: AgentRunSnapshot[]) {
+function mergeRunList(incoming: AgentRunSnapshot[], current: AgentRunSnapshot[], reconciledRunIDs: string[] = []) {
   const byID = new Map<string, AgentRunSnapshot>();
   incoming.forEach((snapshot) => byID.set(snapshot.run.id, normalizeSnapshot(snapshot)));
+  const reconciled = new Set(reconciledRunIDs);
   current.forEach((snapshot) => {
     const stored = byID.get(snapshot.run.id);
     if (!stored) {
-      if (snapshot.run.status === "running") {
+      if (snapshot.run.status === "running" && !reconciled.has(snapshot.run.id)) {
         byID.set(snapshot.run.id, snapshot);
       }
       return;
