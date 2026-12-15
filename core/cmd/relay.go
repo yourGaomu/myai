@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"strings"
@@ -166,6 +167,11 @@ func configureRelayAuthStore(ctx context.Context, server *relay.Server) (*mongo.
 		return nil, err
 	}
 
-	server.SetAuthStore(mongoauthorization.New(client, database))
+	authorizationStore := mongoauthorization.New(client, database)
+	if err := authorizationStore.EnsureIndexes(mongoCtx); err != nil {
+		_ = client.Disconnect(context.Background())
+		return nil, fmt.Errorf("ensure relay authorization indexes: %w", err)
+	}
+	server.SetAuthStore(authorizationStore)
 	return client, nil
 }

@@ -32,7 +32,7 @@ func (s *Server) routeAssetImagePreview(p *peer, remoteAddr string, message prot
 
 func (s *Server) registerAssetPreview(p *peer, remoteAddr string, message protocol.Message, assetID string) (*clientEntry, error) {
 	now := time.Now()
-	clientID := clientTokenHash(message.ClientToken)
+	clientID := s.clientIDForToken(message.UserID, message.DeviceID, message.ClientToken)
 	s.clientLock.Lock()
 	defer s.clientLock.Unlock()
 	s.pruneExpiredClientRoutesLocked(now)

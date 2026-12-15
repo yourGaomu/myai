@@ -8,6 +8,9 @@ import (
 func DocumentFromDomain(authorization domainauthorization.ClientAuthorization) po.Document {
 	return po.Document{
 		ID:         authorization.ID,
+		TokenHash:  authorization.TokenHash,
+		Role:       authorization.Role,
+		IssuedBy:   authorization.IssuedBy,
 		UserID:     authorization.UserID,
 		DeviceID:   authorization.DeviceID,
 		ClientName: authorization.ClientName,
@@ -22,6 +25,9 @@ func DocumentFromDomain(authorization domainauthorization.ClientAuthorization) p
 func DomainFromDocument(value po.Document) domainauthorization.ClientAuthorization {
 	return domainauthorization.ClientAuthorization{
 		ID:         value.ID,
+		TokenHash:  value.TokenHash,
+		Role:       value.Role,
+		IssuedBy:   value.IssuedBy,
 		UserID:     value.UserID,
 		DeviceID:   value.DeviceID,
 		ClientName: value.ClientName,

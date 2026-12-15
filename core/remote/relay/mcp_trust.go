@@ -58,7 +58,7 @@ func (s *Server) routeMCPTrust(client *peer, remoteAddr string, message protocol
 		}
 		return deny(protocol.MCPTrustUnavailable)
 	}
-	pairingID := clientTokenHash(message.ClientToken)
+	pairingID := s.clientIDForToken(message.UserID, message.DeviceID, message.ClientToken)
 	s.registerClientConnection(client, message.UserID, message.DeviceID, message.ClientToken, remoteAddr)
 	route := s.registerMCPTrust(client, message, pairingID, request)
 	if route == nil {

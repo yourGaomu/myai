@@ -214,10 +214,11 @@ func (s *Server) grantInteraction(p *peer, message protocol.Message) {
 
 func (s *Server) authorizeInteraction(p *peer, message protocol.Message, kind, id string) bool {
 	key := interactionKey{UserID: message.UserID, DeviceID: message.DeviceID, SessionID: message.SessionID, TurnID: message.RequestID, Kind: kind, ID: id}
+	clientID := s.clientIDForToken(message.UserID, message.DeviceID, message.ClientToken)
 	s.clientLock.RLock()
 	defer s.clientLock.RUnlock()
 	pending, connection := s.interactions[key], s.connections[p]
-	if pending == nil || connection == nil || !time.Now().Before(pending.ExpiresAt) || connection.ClientID != clientTokenHash(message.ClientToken) {
+	if pending == nil || connection == nil || !time.Now().Before(pending.ExpiresAt) || connection.ClientID != clientID {
 		return false
 	}
 	_, granted := pending.Clients[connection.ClientID]

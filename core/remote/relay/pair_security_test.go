@@ -41,17 +41,17 @@ func TestBindingCodeExpiresWithoutReconnectExtensionAndKeepsFirstOwner(t *testin
 	s := newTestServer()
 	original := &peer{}
 	s.registerAgent(original, "local", "pc-local", "123456", "test")
-	expires := s.bindings["123456"].ExpiresAt
+	expires := s.bindings[clientTokenHash("123456")].ExpiresAt
 	s.registerAgent(&peer{}, "other-user", "other-device", "123456", "collision")
-	if s.bindings["123456"].AgentKey != agentKey("local", "pc-local") {
+	if s.bindings[clientTokenHash("123456")].AgentKey != agentKey("local", "pc-local") {
 		t.Fatal("collision stole code")
 	}
 	if got := s.consumeBindingCode("123456"); got == nil || got.UserID != "local" {
 		t.Fatal("code lost original owner")
 	}
 	s.agentLock.Lock()
-	s.bindings["123456"].Consumed = false
-	s.bindings["123456"].ExpiresAt = time.Now().Add(-time.Second)
+	s.bindings[clientTokenHash("123456")].Consumed = false
+	s.bindings[clientTokenHash("123456")].ExpiresAt = time.Now().Add(-time.Second)
 	s.agentLock.Unlock()
 	s.registerAgent(&peer{}, "local", "pc-local", "123456", "reconnect")
 	if s.consumeBindingCode("123456") != nil {

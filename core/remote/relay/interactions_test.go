@@ -293,13 +293,13 @@ func TestBackgroundGrantBelongsToPairedClientAndRevocationRemovesIt(t *testing.T
 		t.Fatal("valid grant rejected")
 	}
 	s.clientLock.Lock()
-	s.connections[otherPeer] = &clientConnection{UserID: "local", DeviceID: "pc-local", ClientID: clientTokenHash(other)}
+	s.connections[otherPeer] = &clientConnection{UserID: "local", DeviceID: "pc-local", ClientID: s.clientIDForToken("local", "pc-local", other)}
 	s.clientLock.Unlock()
 	reply.ClientToken = other
 	if s.authorizeInteraction(otherPeer, reply, "permission", "approval") {
 		t.Fatal("another token inherited grant without delivery")
 	}
-	s.invalidateClientAuthorization(clientTokenHash(token))
+	s.invalidateClientAuthorization(s.clientIDForToken("local", "pc-local", token))
 	reply.ClientToken = token
 	if s.authorizeInteraction(p, reply, "permission", "approval") {
 		t.Fatal("revoked client retained grant")

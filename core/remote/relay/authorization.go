@@ -19,6 +19,8 @@ type AuthorizationInfo struct {
 	LastSeenAt time.Time  `json:"last_seen_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	Role       string     `json:"role"`
+	IssuedBy   string     `json:"issued_by,omitempty"`
 	Current    bool       `json:"current"`
 }
 
@@ -44,6 +46,8 @@ func authorizationInfoFromDomain(authorization domainauthorization.ClientAuthori
 		LastSeenAt: authorization.LastSeenAt,
 		ExpiresAt:  authorization.ExpiresAt,
 		RevokedAt:  authorization.RevokedAt,
+		Role:       authorization.EffectiveRole(),
+		IssuedBy:   authorization.IssuedBy,
 		Current:    authorization.ID == currentID,
 	}
 }
@@ -57,8 +61,17 @@ func (s *Server) handleAuthorizations(w http.ResponseWriter, r *http.Request) {
 	userID := strings.TrimSpace(r.URL.Query().Get("user_id"))
 	deviceID := strings.TrimSpace(r.URL.Query().Get("device_id"))
 	clientToken := clientTokenFromRequest(r)
-	if !s.validateClientToken(userID, deviceID, clientToken) {
+	authorization, err := s.authenticateClient(userID, deviceID, clientToken)
+	if err != nil {
 		http.Error(w, "client token is invalid or expired", http.StatusUnauthorized)
+		return
+	}
+	if authorization.EffectiveRole() != domainauthorization.RoleAdmin {
+		info := authorizationInfoFromDomain(authorization, authorization.ID)
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(authorizationsResponse{Authorizations: []AuthorizationInfo{info}}); err != nil {
+			http.Error(w, "write authorization response failed", http.StatusInternalServerError)
+		}
 		return
 	}
 
@@ -97,12 +110,21 @@ func (s *Server) handleRevokeAuthorization(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "authorization id is empty", http.StatusBadRequest)
 		return
 	}
-	if !s.validateClientToken(request.UserID, request.DeviceID, request.ClientToken) {
+	caller, err := s.authenticateClient(request.UserID, request.DeviceID, request.ClientToken)
+	if err != nil {
 		http.Error(w, "client token is invalid or expired", http.StatusUnauthorized)
 		return
 	}
+	if caller.EffectiveRole() != domainauthorization.RoleAdmin {
+		http.Error(w, "administrator authorization required", http.StatusForbidden)
+		return
+	}
 
-	if err := s.revokeClientAuthorization(request.ID, request.UserID, request.DeviceID); err != nil {
+	if err := s.revokeClientAuthorizationForAdmin(request.ID, request.UserID, request.DeviceID); err != nil {
+		if strings.Contains(err.Error(), "last administrator") {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, "revoke authorization failed", http.StatusInternalServerError)
 		return
 	}
