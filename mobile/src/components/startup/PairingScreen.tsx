@@ -33,7 +33,9 @@ type Props = {
   topInset: number;
 };
 
-const cells = [0, 1, 2, 3, 4, 5];
+const pairingCodeLength = 8;
+const pairingCodePattern = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
+const cells = Array.from({ length: pairingCodeLength }, (_, index) => index);
 
 // 首次启动 / 未配对时的全屏引导：绑定动态角色、适应深浅主题，带输入弹跳与失败抖动反馈。
 export function PairingScreen(props: Props) {
@@ -46,9 +48,9 @@ export function PairingScreen(props: Props) {
   const [focused, setFocused] = useState(false);
   const [custom, setCustom] = useState(false);
   const [editingRelay, setEditingRelay] = useState(false);
-  const code = bindCode.trim();
-  const canPair = !pending && Boolean(props.normalizedRelayURL) && (custom ? code.length > 0 : code.length === 6);
-  const cursor = Math.min(code.length, 5);
+  const code = bindCode.trim().toUpperCase();
+  const canPair = !pending && Boolean(props.normalizedRelayURL) && (custom ? code.length > 0 : pairingCodePattern.test(code));
+  const cursor = Math.min(code.length, pairingCodeLength - 1);
 
   const cellScales = useRef(cells.map(() => new Animated.Value(1))).current;
   const prevLenRef = useRef(code.length);
@@ -58,7 +60,7 @@ export function PairingScreen(props: Props) {
     const nextLen = code.length;
     const prevLen = prevLenRef.current;
     prevLenRef.current = nextLen;
-    if (nextLen > prevLen && nextLen <= 6 && !custom) {
+    if (nextLen > prevLen && nextLen <= pairingCodeLength && !custom) {
       const idx = nextLen - 1;
       if (Platform.OS !== "web") {
         void Haptics.selectionAsync().catch(() => {});
@@ -108,18 +110,18 @@ export function PairingScreen(props: Props) {
           <TextInput
             autoCapitalize="none"
             autoCorrect={false}
-            onChangeText={props.onBindCodeChange}
-            placeholder="配对码"
+            onChangeText={(value) => props.onBindCodeChange(value.replace(/[\s-]/g, "").toUpperCase())}
+            placeholder="自定义配对码"
             placeholderTextColor={palette.ink4}
             style={styles.customInput}
             value={bindCode}
           />
         ) : (
           <Animated.View style={[styles.otpWrap, { transform: [{ translateX: shakeX }] }]}>
-            <Pressable accessibilityLabel="6 位配对码" onPress={() => inputRef.current?.focus()} style={styles.otp}>
+            <Pressable accessibilityLabel="8 位字母数字配对码" onPress={() => inputRef.current?.focus()} style={styles.otp}>
               {cells.map((index) => {
                 const char = code[index] || "";
-                const isCursor = focused && index === cursor && code.length < 6;
+                const isCursor = focused && index === cursor && code.length < pairingCodeLength;
                 return (
                   <Animated.View
                     key={index}
@@ -137,10 +139,10 @@ export function PairingScreen(props: Props) {
               <TextInput
                 autoComplete="one-time-code"
                 caretHidden
-                keyboardType="number-pad"
-                maxLength={6}
+                keyboardType="default"
+                maxLength={pairingCodeLength}
                 onBlur={() => setFocused(false)}
-                onChangeText={(value) => props.onBindCodeChange(value.replace(/\D/g, "").slice(0, 6))}
+                onChangeText={(value) => props.onBindCodeChange(value.replace(/[\s-]/g, "").toUpperCase().slice(0, pairingCodeLength))}
                 onFocus={() => setFocused(true)}
                 ref={inputRef}
                 style={styles.hiddenInput}
@@ -151,7 +153,7 @@ export function PairingScreen(props: Props) {
           </Animated.View>
         )}
         <Pressable hitSlop={8} onPress={() => setCustom((value) => !value)}>
-          <Text style={styles.switchLink}>{custom ? "使用 6 位数字配对码" : "配对码不是 6 位数字？"}</Text>
+          <Text style={styles.switchLink}>{custom ? "使用 8 位字母数字配对码" : "使用自定义配对码"}</Text>
         </Pressable>
 
         <Pressable

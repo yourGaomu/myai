@@ -6,6 +6,8 @@ export type RelayPairing = {
   userID: string;
   deviceID: string;
   clientToken: string;
+  authorizationID?: string;
+  role?: "admin" | "device";
 };
 
 export function normalizeRelayUrl(raw: string): string {
@@ -48,8 +50,12 @@ export function restoreRelaySettings(raw: unknown): { relayURL: string; pairing:
   const clientToken = field(data.clientToken);
   // The old settings format did not have a pairing ID. Keep the original
   // issuer when migrating it and never transfer a token to the default URL.
-  const pairing = relayURL && userID && deviceID && clientToken
-    ? { pairingID: field(data.pairingID) || newRequestID(), relayURL, userID, deviceID, clientToken }
+  const pairing: RelayPairing | null = relayURL && userID && deviceID && clientToken
+    ? {
+        pairingID: field(data.pairingID) || newRequestID(), relayURL, userID, deviceID, clientToken,
+        authorizationID: field(data.authorizationID) || undefined,
+        role: data.role === "device" ? "device" : data.role === "admin" ? "admin" : undefined,
+      }
     : null;
   return { relayURL, pairing };
 }
@@ -59,6 +65,8 @@ export function readPairingResponse(raw: unknown) {
   const userID = field(data.user_id);
   const deviceID = field(data.device_id);
   const clientToken = field(data.client_token);
+  const authorizationID = field(data.authorization_id);
+  const role: RelayPairing["role"] = data.role === "device" ? "device" : data.role === "admin" ? "admin" : undefined;
   if (!userID || !deviceID || !clientToken) throw new Error("Relay 返回的配对信息不完整，请重新配对。");
-  return { userID, deviceID, clientToken };
+  return { userID, deviceID, clientToken, authorizationID: authorizationID || undefined, role };
 }

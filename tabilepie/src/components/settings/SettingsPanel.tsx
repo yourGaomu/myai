@@ -17,7 +17,7 @@ import { PluginPanel } from "../plugins/PluginPanel";
 import { tabletAndroidVersionCode, tabletAppVersion } from "../../constants/app";
 import { accentOptions } from "../../constants/theme";
 import { useMotion } from "../../hooks/useMotionConfig";
-import { fetchOwnAuthorizationID } from "../../services/pairing";
+import { createPairingInvite, fetchClientAuthorizations, revokePairingAuthorization, type RelayAuthorizationInfo } from "../../services/pairing";
 import { copyToClipboard } from "../../utils/clipboard";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
 import { defaultIntentConfig, normalizeIntentStrategy } from "../../hooks/useIntentSettings";
@@ -62,12 +62,15 @@ function PairingAuthorizationID({ relayURL, userID, deviceID, clientToken, butto
   const { palette } = useAppTheme();
   const styles = useThemedStyles(createStyles);
   const [authorizationID, setAuthorizationID] = useState("");
+  const [authorizations, setAuthorizations] = useState<RelayAuthorizationInfo[]>([]);
+  const [invite, setInvite] = useState<{ bindCode: string; expiresAt: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const [message, setMessage] = useState("");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
 
-  async function load() {
+  async function refresh() {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -75,37 +78,130 @@ function PairingAuthorizationID({ relayURL, userID, deviceID, clientToken, butto
     setMessage("");
     setLoading(true);
     try {
-      const id = await fetchOwnAuthorizationID({ relayURL, userID, deviceID, clientToken }, controller.signal);
-      if (!controller.signal.aborted) setAuthorizationID(id);
+      const entries = await fetchClientAuthorizations({ relayURL, userID, deviceID, clientToken }, controller.signal);
+      if (!controller.signal.aborted) {
+        setAuthorizations(entries);
+        const current = entries.find((entry) => entry.current);
+        if (current) setAuthorizationID(current.id);
+      }
     } catch {
-      setMessage("无法读取当前配对的授权 ID，请检查中继后重试。");
+      if (!controller.signal.aborted) setMessage("无法读取设备授权，请检查中继后重试。");
     } finally {
       clearTimeout(timer);
-      pending.current = null;
+      if (pending.current === controller) pending.current = null;
       setLoading(false);
     }
   }
 
+  async function createInvite(role: "admin" | "device" = "device") {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setMessage("");
+    try {
+      const next = await createPairingInvite({ relayURL, userID, deviceID, clientToken }, controller.signal, role);
+      if (!controller.signal.aborted) setInvite(next);
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "生成配对码失败。");
+    } finally {
+      if (pending.current === controller) pending.current = null;
+      setLoading(false);
+    }
+  }
+
+  async function revoke(id: string) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setMessage("");
+    try {
+      await revokePairingAuthorization({ relayURL, userID, deviceID, clientToken }, id, controller.signal);
+      if (!controller.signal.aborted) {
+        const entries = await fetchClientAuthorizations({ relayURL, userID, deviceID, clientToken }, controller.signal);
+        if (!controller.signal.aborted) setAuthorizations(entries);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "撤销设备失败。");
+    } finally {
+      if (pending.current === controller) pending.current = null;
+      setLoading(false);
+    }
+  }
+
+
+  useEffect(() => { void refresh(); }, [relayURL, userID, deviceID, clientToken]);
+  useEffect(() => {
+    if (!invite) return;
+    const timer = setInterval(() => {
+      const nextNow = Date.now();
+      setNow(nextNow);
+      if (nextNow >= Date.parse(invite.expiresAt)) setInvite(null);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [invite]);
+
+  const current = authorizations.find((entry) => entry.current);
+  const isAdmin = current?.role === "admin";
+  const remainingSeconds = invite ? Math.max(0, Math.ceil((Date.parse(invite.expiresAt) - now) / 1000)) : 0;
+
   return (
     <View style={styles.sectionStack}>
-      <Text style={styles.settingTitle}>本机配对授权 ID</Text>
-      <Text style={styles.settingMeta}>用于在电脑端开启本机的 MCP 信任审批，不会显示配对令牌。</Text>
-      {!relayURL.startsWith("https://") ? <Text style={styles.settingMeta}>仅支持从 HTTPS 中继读取授权 ID。</Text> : (
+      <Text style={styles.settingTitle}>设备授权</Text>
+      <Text style={styles.settingMeta}>本设备：{current?.role === "admin" ? "管理员" : current?.role === "device" ? "普通设备" : "读取中"}</Text>
+      <Text style={styles.settingMeta}>授权 ID 用于电脑端开启本机的 MCP 信任审批，不会显示配对令牌。</Text>
+      {!relayURL.startsWith("https://") ? <Text style={styles.settingMeta}>仅支持通过 HTTPS 管理设备授权。</Text> : (
         <>
           {authorizationID ? <Text selectable style={styles.settingMeta}>{authorizationID}</Text> : null}
           <View style={styles.rowCompact}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={loading}
-              onPress={() => {
-                if (!authorizationID) void load();
-                else void copyToClipboard(authorizationID).then((copied) => setMessage(copied ? "授权 ID 已复制。" : "复制失败，可长按 ID 选择并复制。"));
-              }}
-              style={({ pressed }) => buttonFeedback([styles.secondaryButton, loading && styles.disabledButton], pressed)}
-            >
-              <ButtonContent color={palette.ink1} loading={loading} text={authorizationID ? "复制授权 ID" : "显示授权 ID"} />
+            <Pressable accessibilityRole="button" disabled={loading} onPress={() => {
+              if (!authorizationID) void refresh();
+              else void copyToClipboard(authorizationID).then((copied) => setMessage(copied ? "授权 ID 已复制。" : "复制失败，可长按 ID 选择并复制。"));
+            }} style={({ pressed }) => buttonFeedback([styles.secondaryButton, loading && styles.disabledButton], pressed)}>
+              <ButtonContent color={palette.ink1} loading={loading} text={authorizationID ? "复制授权 ID" : "刷新设备"} />
             </Pressable>
+            {isAdmin ? (
+              <>
+                <Pressable accessibilityRole="button" disabled={loading} onPress={() => void createInvite("device")} style={({ pressed }) => buttonFeedback([styles.secondaryButton, loading && styles.disabledButton], pressed)}>
+                  <ButtonContent color={palette.ink1} loading={loading} text="添加设备" />
+                </Pressable>
+                <Pressable accessibilityRole="button" disabled={loading} onPress={() => Alert.alert("创建管理员邀请？", "管理员可以继续添加和撤销设备。请只发给可信任的人。", [
+                  { text: "取消", style: "cancel" },
+                  { text: "继续", onPress: () => void createInvite("admin") },
+                ])} style={({ pressed }) => buttonFeedback([styles.settingAction, loading && styles.disabledButton], pressed)}>
+                  <ButtonContent color={palette.ink1} text="添加管理员" />
+                </Pressable>
+              </>
+            ) : null}
           </View>
+          {invite ? (
+            <View style={styles.settingCard}>
+              <Text style={styles.settingTitle}>在新设备输入此配对码</Text>
+              <Text selectable style={styles.settingMeta}>{invite.bindCode}</Text>
+              <Text style={styles.settingMeta}>剩余 {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, "0")} · 仅可使用一次</Text>
+              <Pressable accessibilityRole="button" onPress={() => void copyToClipboard(invite.bindCode).then((copied) => setMessage(copied ? "配对码已复制。" : "复制失败，可长按配对码选择并复制。"))} style={({ pressed }) => buttonFeedback(styles.secondaryButton, pressed)}>
+                <ButtonContent color={palette.ink1} text="复制配对码" />
+              </Pressable>
+            </View>
+          ) : null}
+          {isAdmin ? authorizations.map((entry) => (
+            <View key={entry.id} style={styles.settingCard}>
+              <View style={styles.flex}>
+                <Text style={styles.settingTitle}>{entry.client_name || "设备"}{entry.current ? " · 本机" : ""}</Text>
+                <Text style={styles.settingMeta}>{entry.role === "admin" ? "管理员" : "普通设备"} · 最近活动 {new Date(entry.last_seen_at).toLocaleString()}</Text>
+                <Text selectable style={styles.settingMeta}>{entry.id}</Text>
+              </View>
+              {!entry.current ? (
+                <Pressable accessibilityRole="button" disabled={loading} onPress={() => Alert.alert("撤销设备授权？", `将断开 ${entry.client_name || "该设备"}，其他设备和正在运行的任务不受影响。`, [
+                  { text: "取消", style: "cancel" },
+                  { text: "撤销", style: "destructive", onPress: () => void revoke(entry.id) },
+                ])} style={({ pressed }) => buttonFeedback([styles.settingAction, loading && styles.disabledButton], pressed)}>
+                  <ButtonContent color={palette.ink1} text="撤销" />
+                </Pressable>
+              ) : null}
+            </View>
+          )) : null}
           {message ? <Text accessibilityLiveRegion="polite" style={styles.settingMeta}>{message}</Text> : null}
         </>
       )}
@@ -613,7 +709,6 @@ export function SettingsPanel({
   const versionLabel = Platform.OS === "android"
     ? `v${tabletAppVersion} · 构建 ${tabletAndroidVersionCode}`
     : `v${tabletAppVersion}`;
-
   const submitWindow = () => {
     const nextWindowK = Number.parseInt(windowInput, 10);
     if (Number.isNaN(nextWindowK)) {
@@ -795,10 +890,11 @@ export function SettingsPanel({
       ) : null}
       <View style={styles.row}>
         <TextInput
-          keyboardType="number-pad"
-          maxLength={6}
-          onChangeText={onBindCodeChange}
-          placeholder="配对码"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={8}
+          onChangeText={(value) => onBindCodeChange(value.replace(/[\s-]/g, "").toUpperCase())}
+          placeholder="8 位配对码"
           placeholderTextColor={palette.ink4}
           style={[styles.input, styles.flex]}
           value={bindCode}
@@ -808,7 +904,7 @@ export function SettingsPanel({
           onPress={onPair}
           style={({ pressed }) => buttonFeedback([styles.secondaryButton, !canPair && styles.disabledButton], pressed)}
         >
-          <ButtonContent color={palette.ink1} loading={pairingPending} text={pairingPending ? "配对中" : "重新配对"} />
+          <ButtonContent color={palette.ink1} loading={pairingPending} text={pairingPending ? "配对中" : clientToken ? "切换此设备" : "配对"} />
         </Pressable>
       </View>
       {pairingError ? <Text accessibilityLiveRegion="polite" style={styles.settingMeta}>{pairingError}</Text> : null}
@@ -2915,10 +3011,10 @@ export function SettingsPanel({
         <View style={styles.sectionStack}>{sectionContent[activeSection]}</View>
       ) : (
         <SettingsHome
-          wide={wideLayout}
           connected={connected}
           deviceID={deviceID}
           groups={groups}
+          wide={wideLayout}
           onOpenSection={onSelectSection}
           relayHost={relayHost}
           versionLabel={versionLabel}
@@ -3106,6 +3202,7 @@ function normalizeAgentMode(mode?: string): SessionAgentMode {
 function permissionModeLabel(mode: SessionPermissionMode) {
   return permissionLabel(mode);
 }
+
 
 function modelProtocolHelp(protocol: ModelProtocol) {
   switch (protocol) {

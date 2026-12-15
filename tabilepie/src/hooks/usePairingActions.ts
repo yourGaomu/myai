@@ -30,7 +30,7 @@ export function usePairingActions({ relayURLRef, onPaired }: Args) {
 
   async function pairDevice() {
     if (pendingRef.current) return;
-    const code = bindCode.trim();
+    const code = bindCode.replace(/[\s-]/g, "").toUpperCase();
     const relayURL = normalizeRelayUrl(relayURLRef.current);
     if (!code || !relayURL) {
       setPairingError("请输入有效的中继地址和配对码。");

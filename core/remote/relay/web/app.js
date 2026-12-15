@@ -13,6 +13,7 @@ const state = {
   pendingSessionRequestID: "",
   sessions: [],
   clientToken: localStorage.getItem("myai_client_token") || "",
+  role: localStorage.getItem("myai_client_role") || "",
   reconnectAttempt: 0,
   reconnectTimer: null,
   heartbeatTimer: null,
@@ -31,6 +32,9 @@ const el = {
   newSession: document.querySelector("#newSession"),
   sessionList: document.querySelector("#sessionList"),
   refreshAuth: document.querySelector("#refreshAuth"),
+  createInvite: document.querySelector("#createInvite"),
+  createAdminInvite: document.querySelector("#createAdminInvite"),
+  inviteText: document.querySelector("#inviteText"),
   authList: document.querySelector("#authList"),
   userId: document.querySelector("#userId"),
   deviceId: document.querySelector("#deviceId"),
@@ -186,7 +190,7 @@ async function pairDevice(bindCode) {
     const response = await fetch("/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bind_code: bindCode, client_name: browserName() }),
+      body: JSON.stringify({ bind_code: bindCode.replace(/[\s-]/g, "").toUpperCase(), client_name: browserName() }),
     });
 
     if (!response.ok) {
@@ -198,7 +202,9 @@ async function pairDevice(bindCode) {
     el.userId.value = data.user_id || "";
     el.deviceId.value = data.device_id || "";
     state.clientToken = data.client_token || "";
+    state.role = data.role || "admin";
     localStorage.setItem("myai_client_token", state.clientToken);
+    localStorage.setItem("myai_client_role", state.role);
     localStorage.setItem("myai_user_id", el.userId.value);
     localStorage.setItem("myai_device_id", el.deviceId.value);
     el.pairText.textContent = `Paired ${el.userId.value}/${el.deviceId.value}`;
@@ -224,6 +230,8 @@ async function pairDevice(bindCode) {
 
 async function loadAuthorizations() {
   el.authList.innerHTML = "";
+  el.createInvite.hidden = state.role !== "admin";
+  el.createAdminInvite.hidden = state.role !== "admin";
 
   if (!state.clientToken) {
     const empty = document.createElement("p");
@@ -267,6 +275,10 @@ function renderAuthorizations(authorizations) {
     return;
   }
 
+  const current = authorizations.find((authorization) => authorization.current);
+  state.role = current?.role || state.role;
+  el.createInvite.hidden = state.role !== "admin";
+  el.createAdminInvite.hidden = state.role !== "admin";
   authorizations.forEach((authorization) => {
     const item = document.createElement("div");
     item.className = "auth-item";
@@ -277,20 +289,46 @@ function renderAuthorizations(authorizations) {
       : authorization.client_name || "Browser";
 
     const meta = document.createElement("span");
-    meta.textContent = `Last seen ${formatTime(authorization.last_seen_at)} / expires ${formatDate(authorization.expires_at)}`;
+    meta.textContent = `${authorization.role === "admin" ? "Administrator" : "Device"} / Last seen ${formatTime(authorization.last_seen_at)} / expires ${formatDate(authorization.expires_at)}`;
 
     const actions = document.createElement("div");
     actions.className = "auth-actions";
-    const revoke = document.createElement("button");
-    revoke.type = "button";
-    revoke.className = "secondary danger";
-    revoke.textContent = "Revoke";
-    revoke.addEventListener("click", () => revokeAuthorization(authorization));
-    actions.appendChild(revoke);
+    if (state.role === "admin" && !authorization.current) {
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "secondary danger";
+      revoke.textContent = "Revoke";
+      revoke.addEventListener("click", () => revokeAuthorization(authorization));
+      actions.appendChild(revoke);
+    }
 
     item.append(title, meta, actions);
     el.authList.appendChild(item);
   });
+}
+
+async function createPairingInvite(role = "device") {
+  if (!state.clientToken || state.role !== "admin") return;
+  el.createInvite.disabled = true;
+  el.createAdminInvite.disabled = true;
+  el.inviteText.textContent = "Creating a one-time pairing code…";
+  try {
+    const response = await fetch("/pairing/invites", {
+      method: "POST",
+      headers: { ...authorizationHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: el.userId.value.trim(), device_id: el.deviceId.value.trim(), client_name: browserName(), role }),
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || response.statusText);
+    const invite = await response.json();
+    const expires = new Date(invite.expires_at);
+    el.inviteText.textContent = `New device code: ${invite.bind_code} · expires ${formatTime(expires.toISOString())}`;
+  } catch (err) {
+    el.inviteText.textContent = err.message;
+  } finally {
+    const canManage = Boolean(state.clientToken) && state.role === "admin";
+    el.createInvite.disabled = !canManage;
+    el.createAdminInvite.disabled = !canManage;
+  }
 }
 
 async function revokeAuthorization(authorization) {
@@ -1056,12 +1094,18 @@ function restorePairing() {
     el.deviceId.value = deviceID;
   }
   if (state.clientToken && el.userId.value && el.deviceId.value) {
+    state.role = localStorage.getItem("myai_client_role") || "";
     el.pairText.textContent = `Paired ${el.userId.value}/${el.deviceId.value}`;
   }
 }
 
 function clearPairing(text) {
   state.clientToken = "";
+  state.role = "";
+  localStorage.removeItem("myai_client_role");
+  el.createInvite.hidden = true;
+  el.createAdminInvite.hidden = true;
+  el.inviteText.textContent = "";
   for (const entry of state.jevTraces.values()) entry.node.remove();
   state.jevTraces.clear();
   state.jevRequests.clear();
@@ -1084,6 +1128,10 @@ el.refreshAgents.addEventListener("click", loadAgents);
 el.refreshSessions.addEventListener("click", requestSessions);
 el.newSession.addEventListener("click", newRemoteSession);
 el.refreshAuth.addEventListener("click", loadAuthorizations);
+el.createInvite.addEventListener("click", () => createPairingInvite("device"));
+el.createAdminInvite.addEventListener("click", () => {
+  if (window.confirm("Create an administrator invite? It can add and revoke other devices.")) createPairingInvite("admin");
+});
 el.allowPermission.addEventListener("click", () => sendPermissionResult(true));
 el.denyPermission.addEventListener("click", () => sendPermissionResult(false));
 el.submitUserQuestion.addEventListener("click", () => submitUserQuestion());
@@ -1094,7 +1142,7 @@ el.deviceId.addEventListener("change", () => clearPairing("Pair required for edi
 
 el.pairForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const bindCode = el.bindCode.value.trim();
+  const bindCode = el.bindCode.value.replace(/[\s-]/g, "").toUpperCase();
   if (!bindCode) {
     el.pairText.textContent = "Bind code is empty";
     return;
