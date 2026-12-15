@@ -1,0 +1,28 @@
+package service_test
+
+import (
+	"context"
+	mem "myai/core/adapter/persistence/memory/agentrun"
+	cmd "myai/core/application/agentrun/command"
+	query "myai/core/application/agentrun/query"
+	svc "myai/core/application/agentrun/service"
+	domain "myai/core/domain/agentrun"
+	"testing"
+)
+
+func TestReviewSharedStoreRecovery(t *testing.T) {
+	ctx:=context.Background();repository:=mem.New();ids:=&sequenceIDs{};first:=svc.CommandService{Repository:repository,IDs:ids};second:=svc.CommandService{Repository:repository,IDs:ids}
+	run,err:=first.Start(ctx,cmd.Start{SessionID:"s"});if err!=nil{t.Fatal(err)}
+	if err=second.RecoverRunning(ctx);err!=nil{t.Fatal(err)}
+	stored,err:=repository.GetRun(ctx,run.ID);if err!=nil{t.Fatal(err)}
+	if stored.Status!=domain.StatusFailed{t.Fatal("shared repository recovery scope changed; add an instance ownership strategy")}
+	if _,err=first.Append(ctx,cmd.Append{RunID:run.ID,Type:domain.EventTypeAnswer,Content:"active worker"});err==nil{t.Fatal("expected the documented cross-instance recovery limitation")}
+}
+
+func TestReviewProgressSnapshot(t *testing.T) {
+	ctx:=context.Background();repository:=mem.New();commands:=svc.CommandService{Repository:repository,IDs:&sequenceIDs{}}
+	run,err:=commands.Start(ctx,cmd.Start{SessionID:"s",Kind:domain.KindPlan,TotalSteps:3});if err!=nil{t.Fatal(err)}
+	if _,err=commands.Append(ctx,cmd.Append{RunID:run.ID,Type:domain.EventTypePlanUpdate,CurrentStep:2,TotalSteps:3});err!=nil{t.Fatal(err)}
+	list,err:=(svc.QueryService{Repository:repository}).ListSessionRuns(ctx,query.ListSessionRuns{SessionID:"s"});if err!=nil{t.Fatal(err)}
+	if list[0].Run.CurrentStep!=2||list[0].Run.TotalSteps!=3{t.Fatalf("stale progress snapshot: %d/%d",list[0].Run.CurrentStep,list[0].Run.TotalSteps)}
+}

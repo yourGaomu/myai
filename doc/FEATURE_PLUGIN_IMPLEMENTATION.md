@@ -2,7 +2,7 @@
 
 > 当前版本实现的是第一阶段本地工具插件：Agent 扫描工作区的 plugins 目录，读取每个插件的 plugin.json，启动 MCP 兼容的外部进程，并把插件工具注册到现有 Tool Registry。
 >
-> 当前插件运行在 PC Agent/Go 进程侧。Android Mobile 通过 Relay 使用插件，不在 APK 内加载第三方原生代码。
+> 当前插件运行在 PC Agent/Go 进程侧。Android Mobile 通过 Relay 使用插件，不在 APK 内加载第三方原生代码。Mobile 插件管理页面已接入 Relay；桌面端管理页面尚未实现。
 
 ## 1. 当前能力
 
@@ -24,7 +24,7 @@
 - 插件市场和在线下载安装。
 - 插件签名验证和自动更新。
 - Skill、子智能体 Definition、Hook 的统一插件打包。
-- Mobile/桌面端插件管理页面。
+- 桌面端插件管理页面。
 - 跨进程任务队列和插件级沙箱。
 
 ## 2. 目录结构

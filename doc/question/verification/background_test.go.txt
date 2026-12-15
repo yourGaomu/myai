@@ -1,0 +1,39 @@
+package service
+
+import (
+	domain "myai/core/domain/agentrun"
+	"testing"
+)
+
+func TestReviewBackgroundMultipleRuns(t *testing.T) {
+	chat := NewChatService(ChatDependencies{})
+	events, unsubscribe := chat.SubscribeBackgroundTurns(16)
+	defer unsubscribe()
+	stream, finish := chat.backgroundStreamForRequest("s", "queued")
+	emit := func(id, parent, step string, done bool) {
+		run := domain.Run{ID: id, SessionID: "s", RequestID: stream.CorrelationID, Kind: domain.KindPlan, Status: domain.StatusRunning, ParentRunID: parent, StepID: step}
+		if done {
+			run.Status = domain.StatusSucceeded
+			stream.OnRunCompleted(run)
+		} else {
+			stream.OnRunStarted(run)
+		}
+	}
+	// Same callback order as generateAndExecutePlan -> ExecutionService -> generation task.
+	emit("planner", "", "", false)
+	emit("planner", "", "", true)
+	emit("executor", "planner", "", false)
+	emit("step", "executor", "step-1", false)
+	emit("step", "executor", "step-1", true)
+	emit("executor", "planner", "", true)
+	finish(ChatResponse{SessionID: "s", RunID: "executor"}, nil)
+	var emitted []string
+	for len(events) > 0 {
+		evt := <-events
+		emitted = append(emitted, evt.Kind+"/"+evt.RunID)
+	}
+	t.Logf("background notifications=%v", emitted)
+	if len(emitted) != 7 || emitted[1] != "run_completed/planner" || emitted[4] != "run_completed/step" || emitted[5] != "run_completed/executor" || emitted[6] != "completed/" {
+		t.Fatalf("missing per-run or turn completion events: %v", emitted)
+	}
+}

@@ -4,6 +4,7 @@
 >
 > - 后端生图引擎、配置存储与协议实现见：[Go 后端多模型生图、四格式预览与配置管理方案](FEATURE_BACKEND_IMAGE_GENERATION_PLAN.md)
 > - 已单独先行完成并 OTA 发布的交互动画与头像清晰度修复见：[移动端交互动效丢失与画面失真修复方案](FEATURE_MOBILE_ANIMATION_AND_QUALITY_PLAN.md)（其中 `MessageBubble.tsx` 补传 `sessionID` 与 `SharedAssetCard.tsx` 自适应画幅/`cachePolicy="memory"` 已在该次更新先行落地）
+> - 状态核对（2026-12-15）：下方 1.1 是本文初稿时的历史问题描述；四格式预览解码及生图模型设置入口现已实现。图片的跨会话持久化缓存仍按本文后续方案单独跟踪。
 
 ---
 

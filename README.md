@@ -33,7 +33,7 @@ go run . help
 go run . chat
 ```
 
-可用的顶层命令包括：`agent`、`chat`、`client`、`completion`、`help`、`relay`、`sandbox` 和 `skill`。其中 `completion`、`help` 由 Cobra 提供，`sandbox` 还包含 `doctor` 子命令。
+可用的顶层命令包括：`agent`、`chat`、`client`、`completion`、`help`、`relay`、`sandbox`、`skill` 和 `trust`。其中 `completion`、`help` 由 Cobra 提供，`sandbox` 还包含 `doctor` 子命令。
 
 When MongoDB persistence is enabled, run MongoDB as a replica set. A single-node
 replica set is sufficient. Subagent `Task + Run` transitions and transcript
@@ -76,6 +76,9 @@ After pairing the Android app, open `Files` to browse and preview files from tha
 - `myai relay`: starts the mobile/Agent Relay
 - `myai sandbox doctor`: runs a temporary OpenSandbox smoke test
 - `myai skill`: lists, searches, reloads, or installs Skills
+- `myai trust`: lists, approves, or revokes trusted executable declarations
+
+独立的 Android 平板客户端位于 `tabilepie/`，使用单独的应用标识和源码目录；它复用 Relay/Agent 业务流程，但需单独构建和发布。
 
 Inside chat:
 

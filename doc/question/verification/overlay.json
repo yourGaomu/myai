@@ -1,0 +1,6 @@
+{
+  "Replace": {
+    "core/application/agentrun/service/review_state_test.go": "doc/question/verification/agentrun_test.go.txt",
+    "core/service/review_background_test.go": "doc/question/verification/background_test.go.txt"
+  }
+}
