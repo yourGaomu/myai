@@ -1,1 +1,0 @@
-"""Document processor protocol packages."""
