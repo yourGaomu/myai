@@ -1,0 +1,1 @@
+export { TabletAppScreen } from "./TabletAppScreen";

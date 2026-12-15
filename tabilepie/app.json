@@ -1,0 +1,68 @@
+{
+  "expo": {
+    "name": "MyAI Tablet",
+    "slug": "myai-tablet",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "icon": "./assets/tablet-icon.png",
+    "splash": {
+      "image": "./assets/tablet-splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F8F9F4"
+    },
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.myai.tablet",
+      "requireFullScreen": true
+    },
+    "android": {
+      "package": "com.myai.tablet",
+      "versionCode": 1,
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/tablet-foreground.png",
+        "backgroundColor": "#18392E"
+      },
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "web": {
+      "favicon": "./assets/tablet-icon.png"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F8F9F4",
+          "image": "./assets/tablet-splash.png",
+          "imageWidth": 110,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "hidden": false,
+          "style": "dark",
+          "enforceContrast": false
+        }
+      ],
+      "expo-sqlite",
+      "./plugins/withRelayForegroundService",
+      "expo-font",
+      "expo-image",
+      "expo-video"
+    ],
+    "updates": {
+      "enabled": false
+    }
+  }
+}
