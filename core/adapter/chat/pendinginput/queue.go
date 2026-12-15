@@ -113,6 +113,7 @@ func (q *Queue) enqueueItem(sessionID, messageID, content string, item domaingen
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	// 2. 同一个事件 ID 只能对应同一个请求；内容变化必须显式报冲突。
+	item.ID, item.Content = messageID, content
 	for _, existing := range q.messages[sessionID] {
 		if messageID == "" || existing.ID != messageID {
 			continue
@@ -135,8 +136,6 @@ func (q *Queue) enqueueItem(sessionID, messageID, content string, item domaingen
 		return errors.New("pending turn input queue is full")
 	}
 	// 4. 只有通过前面的身份和容量检查后，消息才进入待领取队列。
-	item.ID = messageID
-	item.Content = content
 	q.messages[sessionID] = append(q.messages[sessionID], item)
 	return nil
 }
@@ -238,12 +237,6 @@ func (q *Queue) RequeueIdentified(sessionID string, items []domaingeneration.Pen
 	defer q.mu.Unlock()
 	// 1. 先检查当前队列和 in-flight 中是否存在同 ID 的内容冲突。
 	current := q.messages[sessionID]
-	seen := make(map[string]struct{}, len(current)+len(items))
-	for _, item := range current {
-		if item.ID != "" {
-			seen[item.ID] = struct{}{}
-		}
-	}
 	restored := make([]domaingeneration.PendingTurnInputItem, 0, len(items)+len(current))
 	for _, item := range items {
 		item.Content = strings.TrimSpace(item.Content)
@@ -261,23 +254,26 @@ func (q *Queue) RequeueIdentified(sessionID string, items []domaingeneration.Pen
 				if !samePendingItem(*existing, item) {
 					return errors.New("cannot requeue pending message with conflicting queued request")
 				}
-				delete(q.inflight[sessionID], item.ID)
 				continue
 			}
-			if _, exists := seen[item.ID]; exists {
-				delete(q.inflight[sessionID], item.ID)
+			if existing := findPendingItem(restored, item.ID); existing != nil {
+				if !samePendingItem(*existing, item) {
+					return errors.New("conflicting requests in pending batch")
+				}
 				continue
 			}
-			seen[item.ID] = struct{}{}
-		}
-		if item.ID != "" {
-			delete(q.inflight[sessionID], item.ID)
 		}
 		restored = append(restored, item)
 	}
 	// 2. 通过检查的消息重新放回队首，下一次 turn 可以继续尝试投递。
 	if len(restored)+len(current) > MaxPendingMessages {
 		return errors.New("pending turn input queue is full")
+	}
+	for _, item := range items {
+		delete(q.inflight[sessionID], item.ID)
+	}
+	if len(q.inflight[sessionID]) == 0 {
+		delete(q.inflight, sessionID)
 	}
 	restored = append(restored, current...)
 	q.messages[sessionID] = restored

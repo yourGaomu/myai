@@ -10,6 +10,7 @@ import type {
   AgentRunCompletedPayload,
   AgentRunEventPayload,
   AgentRunListResultPayload,
+  AgentRunSnapshot,
   AgentRunStartedPayload,
   AssetListResultPayload,
   AssetSummary,
@@ -107,6 +108,7 @@ type Args = {
   applyRunEvent: (payload?: AgentRunEventPayload) => void;
   applyRunList: (payload?: AgentRunListResultPayload) => void;
   applyRunStarted: (payload?: AgentRunStartedPayload) => void;
+  getSessionRuns: (sessionID: string) => AgentRunSnapshot[];
   applyAssistantPlan: (
     sessionID: string,
     plan?: NonNullable<AssistantDonePayload["plan"]>,
@@ -271,6 +273,7 @@ export function useRemoteMessageHandler({
   applyRunEvent,
   applyRunList,
   applyRunStarted,
+  getSessionRuns,
   applyAssistantPlan,
   appendAssistant,
   applyAssetList,
@@ -503,26 +506,67 @@ export function useRemoteMessageHandler({
         }
         case "agent_run_list_result": {
           if (!acceptAgentRunList(message)) break;
-          const payload = message.payload as AgentRunListResultPayload;
-          applyRunList(payload);
+          let payload = message.payload as AgentRunListResultPayload;
           const sessionID = payload.session_id;
+          const returnedRunIDs = new Set((payload.runs || []).map(({ run }) => run.id));
+          const reconciledRunIDs = new Set(payload.reconciled_run_ids || []);
+          const missingRuns = getSessionRuns(sessionID).filter(({ run }) =>
+            run.status === "running" && reconciledRunIDs.has(run.id) && !returnedRunIDs.has(run.id),
+          );
+          if (missingRuns.length > 0) {
+            const finishedAt = new Date().toISOString();
+            payload = {
+              ...payload,
+              runs: [
+                ...(payload.runs || []),
+                ...missingRuns.map(({ run, events }) => ({
+                  run: { ...run, status: "failed" as const, finished_at: finishedAt,
+                    error_message: "The server no longer has this run record." },
+                  events,
+                })),
+              ],
+            };
+          }
+          applyRunList(payload);
           // A background continuation has no pending foreground request. If its
           // terminal frame was lost, link the existing stream to the committed
           // reply before the history snapshot can render a second copy.
           const sessionChat = getSessionChat(sessionID);
-          const localRequests = new Set(sessionChat.messages.filter((item) =>
-            item.role === "assistant" && item.requestID && !sessionChat.finishedRequests.has(item.requestID) &&
-            (item.status === "streaming" || item.status === "tool_running"),
-          ).map((item) => item.requestID));
+          const localRequests = new Set<string>();
+          for (const item of sessionChat.messages) {
+            if (item.role === "assistant" && item.requestID && !sessionChat.finishedRequests.has(item.requestID) &&
+                (item.status === "streaming" || item.status === "tool_running")) {
+              localRequests.add(item.requestID);
+            }
+          }
           for (const { run, events } of payload.runs || []) {
             const turnID = run.request_id;
-            if (!turnID || run.session_id !== sessionID || run.kind !== "chat" || run.step_id ||
+            if (!turnID || run.session_id !== sessionID || run.kind !== "chat" || run.step_id || run.parent_run_id ||
                 run.status !== "succeeded" || turnID === sessionChat.pendingRequestID || !localRequests.has(turnID)) continue;
             const answer = events?.find((event) => event.type === "answer" && event.message_id);
             if (!answer) continue;
             completeAssistant(sessionID, turnID, "done", undefined, answer.truncated ? undefined : answer.content, undefined, answer.message_id, run.id);
             finishTurnInteractions(sessionID, turnID);
             forgetRequest(turnID);
+          }
+          for (const requestID of localRequests) {
+            const candidates=(payload.runs||[]).filter(({run})=>run.session_id===sessionID&&run.request_id===requestID&&!run.step_id&&run.kind!=="internal");
+            if(candidates.some(({run})=>run.status==="running"))continue;
+            const terminal=candidates.filter(({run})=>!(run.reason==="autonomous planning for execution"&&run.status==="succeeded"))
+              .sort((a,b)=>Date.parse(a.run.finished_at||a.run.started_at)-Date.parse(b.run.finished_at||b.run.started_at)).pop();
+            if(!terminal||terminal.run.status==="running")continue;
+            finishTurnInteractions(sessionID,requestID);
+            if(terminal.run.status==="failed"){
+              settleSessionRun(sessionID,requestID,"error");
+              markAssistantError(sessionID,requestID,terminal.run.error_message||"Agent run failed.");
+            }else if(terminal.run.status==="succeeded"){
+              const answer=terminal.events?.find(event=>event.type==="answer"&&event.message_id);
+              if(answer)completeAssistant(sessionID,requestID,"done",undefined,answer.truncated?undefined:answer.content,undefined,answer.message_id,terminal.run.id);
+              else settleSessionRun(sessionID,requestID,"done");
+            }else{
+              completeAssistant(sessionID,requestID,"paused",undefined,undefined,undefined,undefined,terminal.run.id);
+            }
+            forgetRequest(requestID);
           }
           const requestID = sessionChat.pendingRequestID || getSessionChat("").pendingRequestID;
           if (!requestID) break;
@@ -531,7 +575,8 @@ export function useRemoteMessageHandler({
           // Plan steps share the request ID. A terminal step cannot settle the enclosing turn.
           if (candidates.some(({ run }) => run.status === "running")) break;
           const finished = candidates.filter(({ run }) =>
-            run.status === "succeeded" || run.status === "paused" || run.status === "canceled" || run.status === "failed")
+            !(run.reason === "autonomous planning for execution" && run.status === "succeeded") &&
+            (run.status === "succeeded" || run.status === "paused" || run.status === "canceled" || run.status === "failed"))
             .sort((a, b) => Date.parse(a.run.finished_at || a.run.started_at) - Date.parse(b.run.finished_at || b.run.started_at)).pop();
           if (!finished || resolveTurnSession({ ...message, request_id: requestID, session_id: sessionID }) === null ||
               getSessionChat(sessionID).pendingRequestID !== requestID) break;
@@ -690,6 +735,11 @@ export function useRemoteMessageHandler({
               if (payload.event) {
                 applyRunEvent({ event: payload.event });
               }
+              break;
+            }
+
+            case "run_completed": {
+              if (payload.run) applyRunCompleted({ run: payload.run });
               break;
             }
 

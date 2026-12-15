@@ -91,6 +91,7 @@ type Configuration struct {
 	UserID              string
 	KnowledgeSearch     searchapi.Service
 	AgentRuns           agentrunport.Repository
+	AgentRunOwnerID     string
 	AgentRunObserver    agentrunport.CompletionObserver
 	IntentController    *service.IntentController
 	HistoryStoreFactory historyport.StoreFactory
@@ -120,7 +121,7 @@ func BuildDependencies(configuration Configuration) service.ChatDependencies {
 	var runCommands agentrunapi.CommandService
 	var runQueries agentrunapi.QueryService
 	if configuration.AgentRuns != nil {
-		baseCommands := agentrunservice.CommandService{Repository: configuration.AgentRuns, IDs: uuidadapter.Generator{}}
+		baseCommands := agentrunservice.CommandService{Repository: configuration.AgentRuns, IDs: uuidadapter.Generator{}, OwnerID: configuration.AgentRunOwnerID}
 		runCommands = baseCommands
 		if configuration.AgentRunObserver != nil {
 			runCommands = agentrunservice.ObservingCommandService{Inner: baseCommands, Observer: configuration.AgentRunObserver}

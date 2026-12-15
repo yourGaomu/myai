@@ -1,0 +1,39 @@
+package service
+
+import (
+	"context"
+	mem "myai/core/adapter/persistence/memory/agentrun"
+	runs "myai/core/application/agentrun/service"
+	command "myai/core/application/chat/generation/command"
+	result "myai/core/application/chat/generation/result"
+	"myai/core/session"
+	"testing"
+)
+
+type reviewPanickingGenerator struct{}
+
+func (reviewPanickingGenerator) Generate(context.Context, command.AssistantGeneration) (result.GenerationResponse, error) {
+	panic("synthetic generation failure")
+}
+func TestReviewPanicRunStatus(t *testing.T) {
+	ctx := context.Background()
+	r := mem.New()
+	s := TaskService{RequestIDs: taskRequestIDStub{}, Generator: reviewPanickingGenerator{}, Runs: runs.CommandService{Repository: r, IDs: &runStreamIDs{}}}
+	caught := false
+	func() {
+		defer func() { caught = recover() != nil }()
+		_, _ = s.Generate(ctx, command.GenerationTask{Session: &session.Session{ID: "s"}, Reason: "user request"})
+	}()
+	list, err := r.ListRuns(ctx, "s", 2)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("runs=%d err=%v", len(list), err)
+	}
+	events, err := r.ListEvents(ctx, []string{list[0].ID})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events=%d err=%v", len(events), err)
+	}
+	t.Logf("panic caught by caller=%t, run=%s, event=%s", caught, list[0].Status, events[0].Type)
+	if !caught || list[0].Status != "succeeded" {
+		t.Fatal("expected false success not observed, check for a fix")
+	}
+}

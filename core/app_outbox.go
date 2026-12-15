@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/google/uuid"
 
 	adapterthreadpool "myai/core/adapter/async/threadpool"
 	generationadapter "myai/core/adapter/chat/generation"
@@ -56,6 +59,16 @@ func (app *Application) initPersistenceQueue() error {
 	if err != nil {
 		return err
 	}
+	configRoot, err := os.UserConfigDir()
+	if err != nil {
+		_ = journal.Close()
+		return errors.New("cannot locate private agent run owner directory")
+	}
+	ownerID, err := persistentAgentRunOwnerID(configRoot, path)
+	if err != nil {
+		_ = journal.Close()
+		return fmt.Errorf("init agent run owner identity failed: %w", err)
+	}
 	queue, err := generationadapter.NewDurableSessionQueue(
 		runtimeservice.AsyncTaskService{Executor: adapterthreadpool.Executor{Pool: app.threadPool}},
 		journal,
@@ -67,7 +80,68 @@ func (app *Application) initPersistenceQueue() error {
 	}
 	app.outboxJournal = journal
 	app.persistenceQueue = queue
+	app.agentRunOwnerID = ownerID
 	return nil
+}
+
+// persistentAgentRunOwnerID keeps AgentRun recovery scoped to the installation that owns a journal.
+func persistentAgentRunOwnerID(configRoot, journalPath string) (string, error) {
+	if strings.TrimSpace(configRoot) == "" {
+		return "", errors.New("agent run owner config directory is empty")
+	}
+	absolute, err := filepath.Abs(journalPath)
+	if err != nil {
+		return "", errors.New("cannot resolve persistence journal identity")
+	}
+	absolute = filepath.Clean(absolute)
+	if runtime.GOOS == "windows" {
+		absolute = strings.ToLower(absolute)
+	}
+	digest := sha256.Sum256([]byte(absolute))
+	ownerDir := filepath.Join(configRoot, "myai", "agentrun-owners")
+	if err := os.MkdirAll(ownerDir, 0o700); err != nil {
+		return "", fmt.Errorf("create agent run owner directory: %w", err)
+	}
+	ownerPath := filepath.Join(ownerDir, hex.EncodeToString(digest[:])+".id")
+	readOwner := func() (string, error) {
+		data, err := os.ReadFile(ownerPath)
+		if err != nil {
+			return "", err
+		}
+		ownerID := strings.TrimSpace(string(data))
+		if ownerID == "" {
+			return "", errors.New("agent run owner identity file is empty")
+		}
+		if _, err := uuid.Parse(ownerID); err != nil {
+			return "", errors.New("agent run owner identity file is invalid")
+		}
+		return ownerID, nil
+	}
+	if ownerID, err := readOwner(); err == nil {
+		return ownerID, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read agent run owner identity: %w", err)
+	}
+	ownerID := uuid.NewString()
+	file, err := os.OpenFile(ownerPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return readOwner()
+		}
+		return "", fmt.Errorf("create agent run owner identity: %w", err)
+	}
+	if _, err = file.WriteString(ownerID + "\n"); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil {
+		_ = os.Remove(ownerPath)
+		return "", fmt.Errorf("persist agent run owner identity: %w", err)
+	}
+	if closeErr != nil {
+		return "", fmt.Errorf("close agent run owner identity: %w", closeErr)
+	}
+	return ownerID, nil
 }
 
 func canonicalPersistenceWorkspace(workspace string) (string, error) {

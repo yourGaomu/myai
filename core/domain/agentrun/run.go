@@ -27,6 +27,7 @@ const (
 
 type Run struct {
 	ID           string
+	OwnerID      string // Stable owner identity used to scope startup recovery.
 	RequestID    string
 	SessionID    string
 	ParentRunID  string

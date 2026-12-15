@@ -18,12 +18,17 @@ func (a *Agent) handleAgentRunList(ctx context.Context, conn *websocket.Conn, me
 	if sessionID == "" {
 		return fmt.Errorf("session id is empty")
 	}
-	snapshots, err := a.chatService.ListAgentRuns(ctx, sessionID, payload.Limit)
+	requestedRunIDs := payload.RunIDs
+	if len(requestedRunIDs) > 500 {
+		requestedRunIDs = requestedRunIDs[:500]
+	}
+	snapshots, err := a.chatService.ListAgentRuns(ctx, sessionID, payload.Limit, requestedRunIDs...)
 	if err != nil {
 		return err
 	}
 	return a.writeRemoteMessage(conn, protocol.TypeAgentRunListResult, message.RequestID, sessionID, protocol.AgentRunListResultPayload{
-		SessionID: sessionID,
-		Runs:      agentRunSnapshotsPayload(snapshots),
+		SessionID:        sessionID,
+		Runs:             agentRunSnapshotsPayload(snapshots),
+		ReconciledRunIDs: requestedRunIDs,
 	})
 }

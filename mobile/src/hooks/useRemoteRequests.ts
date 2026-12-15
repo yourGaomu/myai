@@ -31,6 +31,7 @@ type Args = {
   upsertIntentTrace: (sessionID: string, trace: IntentTracePayload, historical?: boolean) => void;
   mergeSessionHistory: (sessionID: string, messages: ChatItem[], source: "cache" | "server") => void;
   requestSubagentTasks: (sessionID: string) => boolean;
+  getRunningRunIDs: (sessionID: string) => string[];
   sendEnvelope: SendEnvelope;
   startPending: (action: PendingAction) => void;
   stopPending: (action: PendingAction) => void;
@@ -55,6 +56,7 @@ export function useRemoteRequests({
   upsertIntentTrace,
   mergeSessionHistory,
   requestSubagentTasks,
+  getRunningRunIDs,
   sendEnvelope,
   startPending,
   stopPending,
@@ -243,9 +245,9 @@ export function useRemoteRequests({
     const sessionID = nextSessionID.trim();
     return Boolean(clientToken && sessionID && sendRead(`runs:${sessionID}`, "agent_run_list", {
       session_id: sessionID,
-      payload: { session_id: sessionID, limit: 50 },
+      payload: { session_id: sessionID, limit: 50, run_ids: getRunningRunIDs(sessionID).slice(0, 500) },
     }));
-  }, [clientToken, sendRead, sessionIDRef]);
+  }, [clientToken, getRunningRunIDs, sendRead, sessionIDRef]);
 
   const requestSessionHistory = useCallback((nextSessionID = sessionIDRef.current) => {
     const sessionID = nextSessionID.trim();

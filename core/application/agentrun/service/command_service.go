@@ -15,6 +15,7 @@ import (
 type CommandService struct {
 	Repository         agentrunport.Repository
 	IDs                agentrunport.IDGenerator
+	OwnerID            string
 	Now                func() time.Time
 	PersistenceTimeout time.Duration
 }
@@ -39,7 +40,7 @@ func (s CommandService) Start(ctx context.Context, command agentruncommand.Start
 		requestID = runID
 	}
 	run := domainagentrun.Run{
-		ID: runID, RequestID: requestID, SessionID: strings.TrimSpace(command.SessionID),
+		ID: runID, OwnerID: strings.TrimSpace(s.OwnerID), RequestID: requestID, SessionID: strings.TrimSpace(command.SessionID),
 		ParentRunID: strings.TrimSpace(command.ParentRunID), PlanID: strings.TrimSpace(command.PlanID),
 		StepID: strings.TrimSpace(command.StepID), TaskID: strings.TrimSpace(command.TaskID),
 		Kind: command.Kind, Title: strings.TrimSpace(command.Title), Reason: strings.TrimSpace(command.Reason),
@@ -110,46 +111,64 @@ func (s CommandService) ReplaceEventContent(ctx context.Context, command agentru
 }
 
 func (s CommandService) Finish(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, error) {
+	run, _, err := s.FinishOnce(ctx, command)
+	return run, err
+}
+
+// FinishOnce atomically commits a terminal run and its terminal event.
+func (s CommandService) FinishOnce(ctx context.Context, command agentruncommand.Finish) (domainagentrun.Run, bool, error) {
 	if s.Repository == nil {
-		return domainagentrun.Run{}, errors.New("agent run repository is nil")
+		return domainagentrun.Run{}, false, errors.New("agent run repository is nil")
+	}
+	if s.IDs == nil {
+		return domainagentrun.Run{}, false, errors.New("agent run id generator is nil")
 	}
 	persistenceCtx, cancel := s.persistenceContext(ctx)
 	defer cancel()
-	run, err := s.Repository.GetRun(persistenceCtx, strings.TrimSpace(command.RunID))
-	if err != nil {
-		return domainagentrun.Run{}, err
+	for attempt := 0; attempt < 8; attempt++ {
+		run, err := s.Repository.GetRun(persistenceCtx, strings.TrimSpace(command.RunID))
+		if err != nil {
+			return domainagentrun.Run{}, false, err
+		}
+		if run.IsTerminal() {
+			return run, false, nil
+		}
+		status := command.Status
+		if status == "" {
+			status = domainagentrun.StatusSucceeded
+		}
+		if status != domainagentrun.StatusSucceeded && status != domainagentrun.StatusFailed && status != domainagentrun.StatusPaused && status != domainagentrun.StatusCanceled {
+			return domainagentrun.Run{}, false, errors.New("invalid agent run terminal status")
+		}
+		now := s.now()
+		run.Status = status
+		run.ErrorMessage = strings.TrimSpace(command.ErrorMessage)
+		run.CurrentStep = command.CurrentStep
+		if command.TotalSteps > 0 {
+			run.TotalSteps = command.TotalSteps
+		}
+		run.FinishedAt = &now
+		run.LastSequence++
+		if err := run.Validate(); err != nil {
+			return domainagentrun.Run{}, false, err
+		}
+		eventType, title := terminalEvent(status)
+		event := domainagentrun.Event{ID: s.IDs.NewID(), RunID: run.ID, SessionID: run.SessionID, Sequence: run.LastSequence, Type: eventType, Title: title, Content: run.ErrorMessage, Status: string(status), CurrentStep: run.CurrentStep, TotalSteps: run.TotalSteps, CreatedAt: now}
+		if err := event.Validate(); err != nil {
+			return domainagentrun.Run{}, false, err
+		}
+		finished, committed, err := s.Repository.FinalizeRun(persistenceCtx, run, event)
+		if err != nil {
+			return domainagentrun.Run{}, false, err
+		}
+		if committed {
+			return finished, true, nil
+		}
+		if finished.IsTerminal() {
+			return finished, false, nil
+		}
 	}
-	if run.IsTerminal() {
-		return run, nil
-	}
-	status := command.Status
-	if status == "" {
-		status = domainagentrun.StatusSucceeded
-	}
-	now := s.now()
-	run.Status = status
-	run.ErrorMessage = strings.TrimSpace(command.ErrorMessage)
-	run.CurrentStep = command.CurrentStep
-	if command.TotalSteps > 0 {
-		run.TotalSteps = command.TotalSteps
-	}
-	run.FinishedAt = &now
-	if err := run.Validate(); err != nil {
-		return domainagentrun.Run{}, err
-	}
-	eventType, title := terminalEvent(status)
-	terminal, err := s.append(persistenceCtx, agentruncommand.Append{
-		RunID: run.ID, Type: eventType, Title: title, Content: run.ErrorMessage,
-		Status: string(status), CurrentStep: run.CurrentStep, TotalSteps: run.TotalSteps,
-	})
-	if err != nil {
-		return domainagentrun.Run{}, err
-	}
-	run.LastSequence = terminal.Sequence
-	if err := s.Repository.SaveRun(persistenceCtx, run); err != nil {
-		return domainagentrun.Run{}, err
-	}
-	return run, nil
+	return domainagentrun.Run{}, false, errors.New("agent run changed too often to finalize")
 }
 
 // RecoverRunning closes runs left behind by an agent process that exited before
@@ -160,7 +179,7 @@ func (s CommandService) RecoverRunning(ctx context.Context) error {
 	}
 	persistenceCtx, cancel := s.persistenceContext(ctx)
 	defer cancel()
-	runs, err := s.Repository.ListRunning(persistenceCtx)
+	runs, err := s.Repository.ListRunning(persistenceCtx, strings.TrimSpace(s.OwnerID))
 	if err != nil {
 		return err
 	}

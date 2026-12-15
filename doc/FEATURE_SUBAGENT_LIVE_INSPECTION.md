@@ -6,7 +6,7 @@
 
 1.2 子任务运行期间即可接收 `subagent_task_event`。文字、推理、工具结果和文件资源属于子会话；父会话显示子代理摘要和入口。查看详情不调用 `LoadSession`，不改变当前主会话。
 
-1.3 本次落地后端协议及测试，前端需按下述协议实现入口、只读详情和回放合并。没有新增 HTTP GET 接口。
+1.3 后端协议、Mobile 入口、只读详情和事件回放均已落地；仍沿用 WebSocket 协议，没有新增 HTTP GET 接口。下文记录当前行为及实现约束。
 
 ## 2. 身份与关联
 
@@ -116,13 +116,13 @@
 
 6.2 图片根据 ContentType 使用 ShortURL 预览，其他文件显示下载入口。事件内只放引用与元数据，不放图片二进制。现有 SharedAssetCard 可以复用。
 
-6.3 资源列表异步落库，事件可能先到。先显示实时资源，查询刷新时按 id 合并。当前适配器只识别成功的 share_file 结果，模型原生图片和其他工具的媒体输出需要各自资源适配器，不在本次实现中。
+6.3 资源列表异步落库，事件可能先到。先显示实时资源，查询刷新时按 id 合并。资源提取器优先接受受信 adapter 提供的 typed `SharedAsset`，并对本地 `share_file` 结果保留 JSON fallback；生图、图片附件及 MCP 文件 adapter 可提供 typed 资源元数据。
 
 6.4 本次未实现过期链接自动续签。前端按 expires_at 显示过期状态，不能承诺图片永久可访问；是否长期保留由现有文件服务策略决定。
 
-## 7. 前端交付提示词
+## 7. Mobile 实现核对清单
 
-请基于 FEATURE_SUBAGENT_LIVE_INSPECTION.md 实现子代理实时查看：
+以下是本功能的 Mobile 行为核对清单，已由当前客户端实现；后续改动可用来回归核对：
 
 1. 主聊天中为 spawn_agent/start_async_task 工具行添加子代理摘要入口，按 parent_tool_call_id 精确匹配，显示状态与最近输出。
 2. 点击打开独立只读 child session 面板，使用 subagent_task_detail，不能发送 session_load 或改变主会话当前 ID。

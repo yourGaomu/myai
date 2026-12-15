@@ -66,15 +66,17 @@ const (
 )
 ```
 
-未知或空权限会被规范为 `read`。因此新增有副作用工具时必须显式返回 write 或 execute。
+未知或空权限会被规范为 `unknown`，权限服务会拒绝执行。新增工具必须显式声明受支持的权限。
 
 示例：
 
 ```text
-list_files/read_file/search_files/read_asset -> read
-write_file/edit_file/share_file -> write
-shell/install_skill -> execute
+list_files/read_file/search_files/read_asset/ask_user -> read
+write_file/edit_file/generate_image -> write
+attach_image/share_file/shell/install_skill -> execute
 ```
+
+`attach_image` 和 `share_file` 还要求每次调用显式审批。知识库搜索与记忆搜索仅在相应服务已配置时注册。
 
 ## 5. 本地工具如何注册
 
@@ -88,8 +90,13 @@ write_file
 edit_file
 shell
 install_skill
-read_asset（Asset 已配置）
-share_file（Asset 已配置）
+ask_user
+read_asset（执行需要 Asset 服务）
+attach_image（执行需要 Files/Chat 服务）
+generate_image（执行需要 ImageModel/Files/Chat 服务）
+share_file（执行需要 Asset 服务）
+knowledge_search（Knowledge 服务已配置，二选一注册）
+memory_search（Memory 检索服务已配置）
 ```
 
 ```go
@@ -475,7 +482,7 @@ ToolResultEntry
 
 ## 27. SharedAsset
 
-当前只有成功的 `share_file` JSON 结果会被 `SharedAssetExtractor` 提取：
+提取器优先接受受信 adapter 提供的 typed `SharedAsset`，并对本地 `share_file` 结果保留 JSON fallback：
 
 ```text
 session_id
@@ -578,7 +585,7 @@ MCP server 自己的 Permission 配置映射为统一 read/write/execute。
 1. `ToolOutput`、Session ToolResult、Mongo MessageRecord、模型 ToolCallResponse 和手机协议已经贯通结构化状态。
 2. `permissionWaiterRegistry` 按聊天 request ID 保存 FIFO waiter 队列，同一请求的多个审批不会相互覆盖。
 3. readonly 现在是硬权限边界，Hook allow 不能绕过 write/execute 禁止。
-4. `share_file` 已声明为 write 权限，readonly 和 Plan 生成阶段不会暴露该工具，ask 模式会进行审批。
+4. `share_file` 声明为 execute 且要求显式审批；readonly 和 Plan 生成阶段不会暴露该工具，调用需经过权限审批。
 
 仍需注意：
 

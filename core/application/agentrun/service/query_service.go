@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 
 	agentrunapi "myai/core/application/agentrun/api"
@@ -30,6 +31,24 @@ func (s QueryService) ListSessionRuns(ctx context.Context, query agentrunquery.L
 	if err != nil {
 		return nil, err
 	}
+	if len(query.RunIDs) > 0 {
+		reconciled, listErr := s.Repository.ListRunsByIDs(ctx, sessionID, query.RunIDs)
+		if listErr != nil {
+			return nil, listErr
+		}
+		seen := make(map[string]struct{}, len(runs)+len(reconciled))
+		for _, run := range runs {
+			seen[run.ID] = struct{}{}
+		}
+		for _, run := range reconciled {
+			if _, exists := seen[run.ID]; exists {
+				continue
+			}
+			seen[run.ID] = struct{}{}
+			runs = append(runs, run)
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.Before(runs[j].StartedAt) })
 	runIDs := make([]string, 0, len(runs))
 	for _, run := range runs {
 		runIDs = append(runIDs, run.ID)
@@ -44,7 +63,13 @@ func (s QueryService) ListSessionRuns(ctx context.Context, query agentrunquery.L
 	}
 	result := make([]agentrunresult.Snapshot, 0, len(runs))
 	for _, run := range runs {
-		result = append(result, agentrunresult.Snapshot{Run: run, Events: byRun[run.ID]})
+		events := byRun[run.ID]
+		for _, event := range events {
+			if (event.Type == domainagentrun.EventTypePlanUpdate || event.Type == domainagentrun.EventTypeProgress) && (event.TotalSteps > 0 || event.CurrentStep > 0) {
+				run.CurrentStep, run.TotalSteps = event.CurrentStep, event.TotalSteps
+			}
+		}
+		result = append(result, agentrunresult.Snapshot{Run: run, Events: events})
 	}
 	return result, nil
 }

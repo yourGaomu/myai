@@ -43,7 +43,7 @@ func (s inspectionChat) ListSessionMessagesAfter(_ context.Context, id, after st
 	}
 	return []sessionresult.MessageListItem{{ID: "m1", Content: "第一条"}, {ID: "m2", Content: "第二条"}}, false, nil
 }
-func (s inspectionChat) ListAgentRuns(_ context.Context, id string, _ int) ([]agentrunresult.Snapshot, error) {
+func (s inspectionChat) ListAgentRuns(_ context.Context, id string, _ int, _ ...string) ([]agentrunresult.Snapshot, error) {
 	if id != "child" {
 		s.t.Fatal("wrong child run scope")
 	}

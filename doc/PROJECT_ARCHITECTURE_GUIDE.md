@@ -4,7 +4,6 @@
 >
 > 本文描述的是当前代码实际结构，而不是理想化的目标结构。阅读完第 1～6 节，应该能建立完整的全局认识；需要修改代码时，再查阅后续章节。
 
-希望先看动态版本，可以直接打开 [PROJECT_ARCHITECTURE_INTRO.html](PROJECT_ARCHITECTURE_INTRO.html)。
 
 需要按照真实启动参数、协议消息和函数调用链维护项目时，阅读 [DEVELOPER_FLOW_GUIDE.md](DEVELOPER_FLOW_GUIDE.md)。
 
@@ -15,6 +14,7 @@ MyAI 是一个可以通过命令行或手机远程使用的 AI 编程助手：
 - Go 进程负责会话、模型调用、Plan 模式、工具执行、文件操作和持久化。
 - Relay 服务负责在手机和电脑 Agent 之间转发消息，不执行 AI 业务。
 - Expo React Native 手机端负责聊天、会话管理、Plan 执行、权限审批、文件预览和变更查看。
+- `tabilepie/` 是独立的 Android 平板客户端，使用自己的应用标识和源码目录，通过 Relay/Agent 业务流程连接后端。
 - MongoDB 保存会话、消息、模型配置和共享资源记录。
 - Redis 保存用户当前会话等短期状态。
 - SQLite 保存工作区历史检查点，用于查看和恢复文件变更。

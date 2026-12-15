@@ -163,6 +163,10 @@ func NewChatService(dependencies ChatDependencies) *ChatService {
 }
 
 func (s *ChatService) Bootstrap(ctx context.Context) error {
+	// Replay accepted writes before the loader caches its first session snapshot.
+	if err := s.FlushPersistence(ctx); err != nil {
+		return fmt.Errorf("replay pending session writes: %w", err)
+	}
 	// 进程启动时优先恢复上次当前会话；没有可恢复会话时再创建新会话。
 	result, err := s.dependencies.SessionBootstrap.Bootstrap(ctx, bootstrapcommand.Bootstrap{
 		NewSessionTitle: "New chat",
@@ -451,7 +455,7 @@ func (s *ChatService) sendMessageLocked(ctx context.Context, sessionID string, i
 	case AutoPlanActionPlanExecute:
 		return s.generateAndExecutePlan(ctx, current, input, title, retrievalInfo, stream)
 	case AutoPlanActionPlanOnly:
-		return s.generatePlanOnly(ctx, current, input, title, retrievalInfo, stream)
+		return s.generatePlanOnly(ctx, current, input, title, retrievalInfo, stream, "autonomous planning")
 	case AutoPlanActionResumePlan:
 		return s.executeExistingPlan(ctx, current.ID, stream, retrievalInfo)
 	default:
@@ -489,7 +493,7 @@ func (s *ChatService) classifyAutoPlanRequest(ctx context.Context, current *sess
 // the existing step executor. The planning snapshot is isolated from the
 // live session, while its captured plan is persisted to the same session.
 func (s *ChatService) generateAndExecutePlan(ctx context.Context, current *session.Session, input string, title string, retrievalInfo chatretrievalresult.Context, stream llm.ChatStreamHandler) (ChatResponse, error) {
-	planning, err := s.generatePlanOnly(ctx, current, input, title, retrievalInfo, stream)
+	planning, err := s.generatePlanOnly(ctx, current, input, title, retrievalInfo, stream, "autonomous planning for execution")
 	if err != nil || planning.Plan == nil || planning.Plan.Status == agentplan.StatusDone {
 		return planning, err
 	}
@@ -514,10 +518,10 @@ func (s *ChatService) generateAndExecutePlan(ctx context.Context, current *sessi
 	}, nil
 }
 
-func (s *ChatService) generatePlanOnly(ctx context.Context, current *session.Session, input string, title string, retrievalInfo chatretrievalresult.Context, stream llm.ChatStreamHandler) (ChatResponse, error) {
+func (s *ChatService) generatePlanOnly(ctx context.Context, current *session.Session, input string, title string, retrievalInfo chatretrievalresult.Context, stream llm.ChatStreamHandler, reason string) (ChatResponse, error) {
 	planningSession := session.Clone(current)
 	planningSession.AgentMode = session.AgentModePlan
-	planning, err := s.generateAssistantForSession(ctx, planningSession, input, title, "autonomous planning", retrievalInfo, stream, true, false)
+	planning, err := s.generateAssistantForSession(ctx, planningSession, input, title, reason, retrievalInfo, stream, true, false)
 	if err != nil {
 		return planning, err
 	}
@@ -1161,7 +1165,7 @@ func (s *ChatService) ListSessionMessages(ctx context.Context, sessionID string)
 	return s.dependencies.MessageQueries.ListMessages(ctx, sessionID)
 }
 
-func (s *ChatService) ListAgentRuns(ctx context.Context, sessionID string, limit int) ([]agentrunresult.Snapshot, error) {
+func (s *ChatService) ListAgentRuns(ctx context.Context, sessionID string, limit int, runIDs ...string) ([]agentrunresult.Snapshot, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		sessionID = s.CurrentSessionID()
@@ -1175,6 +1179,7 @@ func (s *ChatService) ListAgentRuns(ctx context.Context, sessionID string, limit
 	return s.dependencies.AgentRunQueries.ListSessionRuns(ctx, agentrunquery.ListSessionRuns{
 		SessionID: sessionID,
 		Limit:     limit,
+		RunIDs:    runIDs,
 	})
 }
 

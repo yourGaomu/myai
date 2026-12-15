@@ -177,11 +177,9 @@ public final class RelayForegroundService extends Service {
     }
 
     boolean offer(String message) {
-      while (messages.size() >= MAX_QUEUED_MESSAGES || bufferedChars + message.length() > MAX_QUEUED_CHARS) {
-        if (!authenticated || messages.isEmpty()) {
-          return false;
-        }
-        bufferedChars -= messages.removeFirst().length();
+      // Reject overflow so socketLost forces a fresh snapshot on reconnect.
+      if (messages.size() >= MAX_QUEUED_MESSAGES || message.length() > MAX_QUEUED_CHARS - bufferedChars) {
+        return false;
       }
       messages.addLast(message);
       bufferedChars += message.length();

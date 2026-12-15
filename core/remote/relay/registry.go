@@ -28,6 +28,10 @@ func newPeer(conn *websocket.Conn) *peer {
 func (p *peer) writeJSON(value any) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
+	if err := p.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return err
+	}
+	defer p.conn.SetWriteDeadline(time.Time{})
 	return p.conn.WriteJSON(value)
 }
 

@@ -512,6 +512,7 @@ export type AgentRunCompletedPayload = { run: AgentRun };
 export type AgentRunListResultPayload = {
   session_id: string;
   runs?: AgentRunSnapshot[];
+  reconciled_run_ids?: string[];
 };
 
 export type BackgroundTurnKind =
@@ -519,6 +520,7 @@ export type BackgroundTurnKind =
   | "started"
   | "delta"
   | "run_event"
+  | "run_completed"
   | "completed"
   | "permission_ask"
   | "permission_resolved"
