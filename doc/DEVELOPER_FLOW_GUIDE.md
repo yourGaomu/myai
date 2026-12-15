@@ -3,7 +3,6 @@
 > 本文面向需要维护、排错或扩展 MyAI 的开发人员。
 >
 > - 架构职责与目录说明见 [PROJECT_ARCHITECTURE_GUIDE.md](PROJECT_ARCHITECTURE_GUIDE.md)。
-> - 动态概览见 [PROJECT_ARCHITECTURE_INTRO.html](PROJECT_ARCHITECTURE_INTRO.html)。
 > - 已落地功能与修复的时间线见 [DEVELOPMENT_CHANGELOG.md](DEVELOPMENT_CHANGELOG.md)。
 > - 本文只回答运行细节：一个命令或消息从哪里进入、经过哪些函数、改变哪些状态、最终如何返回。
 

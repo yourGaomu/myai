@@ -4,7 +4,6 @@
 >
 > 本文描述的是当前代码实际结构，而不是理想化的目标结构。阅读完第 1～6 节，应该能建立完整的全局认识；需要修改代码时，再查阅后续章节。
 
-希望先看动态版本，可以直接打开 [PROJECT_ARCHITECTURE_INTRO.html](PROJECT_ARCHITECTURE_INTRO.html)。
 
 需要按照真实启动参数、协议消息和函数调用链维护项目时，阅读 [DEVELOPER_FLOW_GUIDE.md](DEVELOPER_FLOW_GUIDE.md)。
 
