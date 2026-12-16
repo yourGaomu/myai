@@ -14,3 +14,9 @@ type Store interface {
 	Revoke(ctx context.Context, id string, revokedAt time.Time) error
 	ListActive(ctx context.Context, userID string, deviceID string) ([]domainauthorization.ClientAuthorization, error)
 }
+
+// TokenHashStore is implemented by durable authorization stores that can look
+// up a credential without coupling the public authorization ID to the token.
+type TokenHashStore interface {
+	GetByTokenHash(ctx context.Context, tokenHash string) (domainauthorization.ClientAuthorization, error)
+}

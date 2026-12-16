@@ -148,7 +148,7 @@ func TestMCPTrustThroughPairedAgentAndRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := trust.MobileMCPScope{Workspace: workspace, UserID: "local", DeviceID: "pc-local"}
-	managerID := clientTokenHash(managerToken)
+	managerID := relay.clientIDForToken("local", "pc-local", managerToken)
 	if err := admins.Grant(scope, managerID, endpoint); err != nil {
 		t.Fatal(err)
 	}

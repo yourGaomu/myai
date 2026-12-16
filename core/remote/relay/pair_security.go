@@ -3,12 +3,15 @@ package relay
 import (
 	"net"
 	"strings"
+
+	domainauthorization "myai/core/domain/authorization"
 	"sync"
 	"time"
 )
 
 const (
 	bindingCodeTTL    = 5 * time.Minute
+	pairingInviteTTL  = 5 * time.Minute
 	pairRateWindow    = time.Minute
 	pairIPLimit       = 10
 	pairGlobalLimit   = 100
@@ -17,6 +20,14 @@ const (
 
 type bindingEntry struct {
 	AgentKey  agentIdentity
+	ExpiresAt time.Time
+	Consumed  bool
+}
+
+type pairingInviteEntry struct {
+	AgentKey  agentIdentity
+	IssuedBy  string
+	Role      string
 	ExpiresAt time.Time
 	Consumed  bool
 }
@@ -70,20 +81,44 @@ func (l *pairRateLimiter) allow(remoteAddr string, now time.Time) bool {
 	return true
 }
 
-// Claim before issuing a durable token. Only one concurrent request can win.
-// Failed token persistence also consumes the code rather than making it reusable.
-func (s *Server) consumeBindingCode(code string) *agentEntry {
+// consumePairingCode atomically claims either a bootstrap code or an admin-issued invite.
+func (s *Server) consumePairingCode(code string) (*agentEntry, string, string) {
+	if code == "" {
+		return nil, "", ""
+	}
+	key := clientTokenHash(code)
 	s.agentLock.Lock()
 	defer s.agentLock.Unlock()
-	binding := s.bindings[code]
+	if invite := s.pairingInvites[key]; invite != nil {
+		if invite.Consumed || !time.Now().Before(invite.ExpiresAt) {
+			return nil, "", ""
+		}
+		agent := s.agents[invite.AgentKey]
+		if agent == nil {
+			return nil, "", ""
+		}
+		invite.Consumed = true
+		copy := *agent
+		return &copy, invite.Role, invite.IssuedBy
+	}
+	binding := s.bindings[key]
 	if binding == nil || binding.Consumed || !time.Now().Before(binding.ExpiresAt) {
-		return nil
+		return nil, "", ""
 	}
 	agent := s.agents[binding.AgentKey]
-	if agent == nil || agent.BindCode != code {
-		return nil
+	if agent == nil || agent.BindCodeHash != clientTokenHash(code) {
+		return nil, "", ""
 	}
 	binding.Consumed = true
 	copy := *agent
-	return &copy
+	return &copy, domainauthorization.RoleAdmin, ""
+}
+
+// Claim before issuing a durable token. Only one concurrent request can win.
+func (s *Server) consumeBindingCode(code string) *agentEntry {
+	agent, role, _ := s.consumePairingCode(code)
+	if role != domainauthorization.RoleAdmin {
+		return nil
+	}
+	return agent
 }

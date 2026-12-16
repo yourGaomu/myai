@@ -34,7 +34,9 @@ type Props = {
   topInset: number;
 };
 
-const cells = [0, 1, 2, 3, 4, 5];
+const pairingCodeLength = 8;
+const pairingCodePattern = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
+const cells = Array.from({ length: pairingCodeLength }, (_, index) => index);
 
 // 首次启动 / 未配对时的全屏引导：适应横屏与分屏，带输入弹跳与失败抖动反馈。
 export function PairingScreen(props: Props) {
@@ -49,9 +51,9 @@ export function PairingScreen(props: Props) {
   const [focused, setFocused] = useState(false);
   const [custom, setCustom] = useState(false);
   const [editingRelay, setEditingRelay] = useState(false);
-  const code = bindCode.trim();
-  const canPair = !pending && Boolean(props.normalizedRelayURL) && (custom ? code.length > 0 : /^\d{6}$/.test(code));
-  const cursor = Math.min(code.length, 5);
+  const code = bindCode.trim().toUpperCase();
+  const canPair = !pending && Boolean(props.normalizedRelayURL) && (custom ? code.length > 0 : pairingCodePattern.test(code));
+  const cursor = Math.min(code.length, pairingCodeLength - 1);
 
   const cellScales = useRef(cells.map(() => new Animated.Value(1))).current;
   const prevLenRef = useRef(code.length);
@@ -61,7 +63,7 @@ export function PairingScreen(props: Props) {
     const nextLen = code.length;
     const prevLen = prevLenRef.current;
     prevLenRef.current = nextLen;
-    if (nextLen > prevLen && nextLen <= 6 && !custom) {
+    if (nextLen > prevLen && nextLen <= pairingCodeLength && !custom) {
       const idx = nextLen - 1;
       if (Platform.OS !== "web") {
         void Haptics.selectionAsync().catch(() => {});
@@ -114,20 +116,20 @@ export function PairingScreen(props: Props) {
             <Text accessibilityRole="header" style={styles.title}>连接你的电脑</Text>
             <Text style={styles.sub}>启动电脑上的 MyAI Agent，输入终端配对码。</Text>
             <View style={styles.labelRow}>
-              <Text style={styles.label}>{custom ? "自定义配对码" : "6 位配对码"}</Text>
+              <Text style={styles.label}>{custom ? "自定义配对码" : "8 位字母数字配对码"}</Text>
               <Pressable accessibilityRole="button" disabled={pending} onPress={() => {
                 setCustom(!custom);
                 props.onBindCodeChange("");
               }} style={styles.textBtn}>
-                <Text style={styles.link}>{custom ? "使用数字配对码" : "使用自定义码"}</Text>
+                <Text style={styles.link}>{custom ? "使用 8 位配对码" : "使用自定义码"}</Text>
               </Pressable>
             </View>
             {custom ? (
               <TextInput
                 autoCapitalize="none"
                 autoCorrect={false}
-                onChangeText={props.onBindCodeChange}
-                placeholder="配对码"
+                onChangeText={(value) => props.onBindCodeChange(value.replace(/[\s-]/g, "").toUpperCase())}
+                placeholder="自定义配对码"
                 accessibilityLabel="自定义配对码"
                 editable={!pending}
                 onSubmitEditing={() => { if (canPair) props.onPair(); }}
@@ -140,7 +142,7 @@ export function PairingScreen(props: Props) {
                 <Pressable onPress={() => inputRef.current?.focus()} style={styles.otp}>
                   {cells.map((index) => {
                     const char = code[index] || "";
-                    const isCursor = focused && index === cursor && code.length < 6;
+                    const isCursor = focused && index === cursor && code.length < pairingCodeLength;
                     return (
                       <Animated.View
                         key={index}
@@ -157,14 +159,14 @@ export function PairingScreen(props: Props) {
                   })}
                   <TextInput
                     autoComplete="one-time-code"
-                    accessibilityLabel="6 位配对码"
+                    accessibilityLabel="8 位字母数字配对码"
                     editable={!pending}
                     onSubmitEditing={() => { if (canPair) props.onPair(); }}
                     caretHidden
-                    keyboardType="number-pad"
-                    maxLength={6}
+                    keyboardType="default"
+                    maxLength={pairingCodeLength}
                     onBlur={() => setFocused(false)}
-                    onChangeText={(value) => props.onBindCodeChange(value.replace(/\D/g, "").slice(0, 6))}
+                    onChangeText={(value) => props.onBindCodeChange(value.replace(/[\s-]/g, "").toUpperCase().slice(0, pairingCodeLength))}
                     onFocus={() => setFocused(true)}
                     ref={inputRef}
                     style={styles.hiddenInput}

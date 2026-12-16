@@ -20,6 +20,7 @@ const collection = "remote_authorizations"
 
 type Store struct {
 	operations mongotemplate.Operations
+	database   *gomongo.Database
 	now        func() time.Time
 }
 
@@ -27,7 +28,9 @@ func New(client *gomongo.Client, database string) *Store {
 	if client == nil || database == "" {
 		return NewWithOperations(mongotemplate.New(nil))
 	}
-	return NewWithOperations(mongotemplate.New(client.Database(database)))
+	store := NewWithOperations(mongotemplate.New(client.Database(database)))
+	store.database = client.Database(database)
+	return store
 }
 
 func NewWithOperations(operations mongotemplate.Operations) *Store {
@@ -35,6 +38,22 @@ func NewWithOperations(operations mongotemplate.Operations) *Store {
 		operations = mongotemplate.New(nil)
 	}
 	return &Store{operations: operations, now: time.Now}
+}
+
+// EnsureIndexes enforces the one-credential-to-one-authorization lookup used by Relay.
+func (s *Store) EnsureIndexes(ctx context.Context) error {
+	if s == nil || s.operations == nil {
+		return errors.New("mongo authorization store is unavailable")
+	}
+	if s.database == nil {
+		return nil
+	}
+	_, err := s.database.Collection(collection).Indexes().CreateOne(ctx, gomongo.IndexModel{
+		Keys: bson.D{{Key: "token_hash", Value: 1}},
+		Options: options.Index().SetName("remote_authorizations_token_hash_unique").SetUnique(true).
+			SetPartialFilterExpression(bson.M{"token_hash": bson.M{"$gt": ""}}),
+	})
+	return err
 }
 
 func (s *Store) Save(ctx context.Context, authorization domainauthorization.ClientAuthorization) error {
@@ -46,6 +65,9 @@ func (s *Store) Save(ctx context.Context, authorization domainauthorization.Clie
 		bson.M{
 			"$set": bson.M{
 				"user_id":      document.UserID,
+				"token_hash":   document.TokenHash,
+				"role":         document.Role,
+				"issued_by":    document.IssuedBy,
 				"device_id":    document.DeviceID,
 				"client_name":  document.ClientName,
 				"remote_addr":  document.RemoteAddr,
@@ -61,6 +83,15 @@ func (s *Store) Save(ctx context.Context, authorization domainauthorization.Clie
 		options.UpdateOne().SetUpsert(true),
 	)
 	return err
+}
+
+func (s *Store) GetByTokenHash(ctx context.Context, tokenHash string) (domainauthorization.ClientAuthorization, error) {
+	var document po.Document
+	err := s.operations.FindOne(ctx, collection, bson.M{"token_hash": tokenHash}, &document)
+	if err != nil {
+		return domainauthorization.ClientAuthorization{}, portError(err)
+	}
+	return authorizationmapper.DomainFromDocument(document), nil
 }
 
 func (s *Store) Get(ctx context.Context, id string) (domainauthorization.ClientAuthorization, error) {

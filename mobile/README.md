@@ -22,7 +22,7 @@ https://relay.example.com
 Use your actual deployment address. File uploads use the same authenticated
 Relay connection; there is no separate attachment-server address or backend
 machine API key in the mobile app. On first launch the app shows the
-pairing screen: enter the six-digit bind code printed by the PC Agent and tap
+pairing screen: enter the eight-character, ambiguity-resistant bind code printed by the PC Agent and tap
 `配对并连接`. Pairing fills the correct user/device identity and exchanges a
 client token, then the app connects automatically; the bind code is not used as
 the WebSocket token. To pair again or change the relay address, open

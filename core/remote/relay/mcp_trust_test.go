@@ -105,7 +105,7 @@ func TestRelayMCPTrustSocketCorrelationAndCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !validMCPTrustAgentID(forwarded.RequestID) || forwarded.RequestID == request.RequestID || forwarded.SessionID != request.SessionID || forwarded.ClientToken != "" ||
-		internal.Request.Action != "review" || internal.Request.ServerName != "demo" || internal.PairingID != clientTokenHash(token) ||
+		internal.Request.Action != "review" || internal.Request.ServerName != "demo" || internal.PairingID != s.clientIDForToken("local", "pc-local", token) ||
 		internal.ConnectionID == "" || strings.Contains(string(forwarded.Payload), "spoofed") {
 		t.Fatalf("invalid internal request: %+v / %+v", forwarded, internal)
 	}
@@ -176,7 +176,7 @@ func TestRelayMCPTrustCheckRejectsInactivePairingAndSockets(t *testing.T) {
 			client := &peer{mcpTrustTransport: true}
 			message := testMCPDetailMessage(t, protocol.TypeMCPTrust, "mobile-route", "session", nil)
 			s.registerClientConnection(client, message.UserID, message.DeviceID, token, "local")
-			id := clientTokenHash(token)
+			id := s.clientIDForToken("local", "pc-local", token)
 			route := s.registerMCPTrust(client, message, id, protocol.MCPTrustRequest{Action: "list"})
 			if route == nil || !s.checkMCPTrustRoute(context.Background(), agentKey(message.UserID, message.DeviceID), route.mcpTrust.agentID) {
 				t.Fatal("could not check active read route")

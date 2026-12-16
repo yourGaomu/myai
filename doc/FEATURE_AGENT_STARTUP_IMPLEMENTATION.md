@@ -57,7 +57,7 @@ go run . relay --addr 0.0.0.0:18080 --agent-token "replace-with-a-strong-token" 
 | `--relay-token` | `agentRelayToken` | `MYAI_RELAY_AGENT_TOKEN` | Agent 在 WebSocket Upgrade 前提交的设备凭据；Relay 同时校验 `--user/--device` |
 | `--user` | `agentUserID` | `local` | Relay 中的用户路由标识 |
 | `--device` | `agentDeviceID` | `pc-local` | Relay 中的设备路由标识 |
-| `--bind-code` | `agentBindCode` | 空 | 手机配对码；为空时由 `Agent.New` 生成六位码 |
+| `--bind-code` | `agentBindCode` | 空 | 手机配对码；为空时由 `Agent.New` 生成 8 位无歧义字母数字码（排除 `0/1/I/O`） |
 | `--workspace` | `agentWorkspace` | `.` | 文件、Shell、Skill、Changes 和 SQLite 历史使用的根目录 |
 
 `go run .` 会先编译当前 Go module，再运行临时可执行文件。`agent` 及其后面的内容才是传给 Cobra 的命令参数。
@@ -1294,23 +1294,23 @@ go run . agent `
    changes.Service 打开默认 SQLite history
 
 4. Agent.New:
-   自动生成六位 BindingCode，例如 482731
+   自动生成 8 位无歧义字母数字 BindingCode，例如 `7K3M9R2A`
    注入 ChatService、files.Service、changes.Service
 
 5. Agent.Run:
    连接 ws://192.168.1.10:18080/ws/agent
-   发送 user=gaomu, device=office-pc, bind_code=482731
+   发送 user=gaomu, device=office-pc, bind_code=7K3M9R2A
 
 6. Relay:
    agents["gaomu/office-pc"] = 当前连接
-   bindings["482731"] = "gaomu/office-pc"
+   bindings["7K3M9R2A"] = "gaomu/office-pc"
 
 7. 控制台打印:
    agent starting...
    server: ws://192.168.1.10:18080/ws/agent
    user: gaomu
    device: office-pc
-   binding code: 482731
+   binding code: 7K3M9R2A
    workspace: D:\Projects\demo
    agent connected.
 ```

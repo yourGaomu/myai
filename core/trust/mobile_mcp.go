@@ -45,6 +45,9 @@ func DefaultMobileMCPStore() (*MobileMCPStore, error) {
 }
 
 func ValidMobilePairingID(id string) bool {
+	if parsed, err := uuid.Parse(id); err == nil && parsed.String() == id {
+		return true
+	}
 	value, err := hex.DecodeString(id)
 	return err == nil && len(value) == sha256.Size && strings.ToLower(id) == id
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math/big"
 	"net/http"
 	"strings"
 	"sync"
@@ -820,11 +819,16 @@ func newRequestID() string {
 }
 
 func newBindingCode() string {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
-	if err != nil {
-		return fmt.Sprintf("%06d", time.Now().UnixNano()%1000000)
+	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	data := make([]byte, 8)
+	if _, err := rand.Read(data); err != nil {
+		fallback := []byte(fmt.Sprintf("%016x", time.Now().UnixNano()))
+		copy(data, fallback[:8])
 	}
-	return fmt.Sprintf("%06d", n.Int64())
+	for i := range data {
+		data[i] = alphabet[int(data[i])&31]
+	}
+	return string(data)
 }
 
 func isImageModelConfigRequest(messageType protocol.MessageType) bool {

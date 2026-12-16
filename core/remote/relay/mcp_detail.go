@@ -79,7 +79,7 @@ func (route *clientEntry) writeMCPDetailRequest(encoded []byte) error {
 
 func (s *Server) registerMCPDetail(client, agent *peer, remoteAddr string, message protocol.Message, serverName string) (*clientEntry, error) {
 	now := time.Now()
-	clientID := clientTokenHash(message.ClientToken)
+	clientID := s.clientIDForToken(message.UserID, message.DeviceID, message.ClientToken)
 	s.clientLock.Lock()
 	defer s.clientLock.Unlock()
 	s.pruneExpiredClientRoutesLocked(now)

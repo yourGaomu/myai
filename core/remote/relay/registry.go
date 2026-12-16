@@ -52,13 +52,13 @@ func (p *peer) close() error {
 }
 
 type agentEntry struct {
-	UserID      string
-	DeviceID    string
-	BindCode    string
-	RemoteAddr  string
-	ConnectedAt time.Time
-	LastSeenAt  time.Time
-	peer        *peer
+	UserID       string
+	DeviceID     string
+	BindCodeHash string
+	RemoteAddr   string
+	ConnectedAt  time.Time
+	LastSeenAt   time.Time
+	peer         *peer
 }
 
 type clientEntry struct {
@@ -151,20 +151,23 @@ func (s *Server) registerAgent(p *peer, userID string, deviceID string, bindCode
 	// A code keeps its first owner and original expiry, including after it has
 	// been consumed or its agent reconnects. A collision never steals a code.
 	if bindCode != "" {
-		if binding := s.bindings[bindCode]; binding == nil {
-			s.bindings[bindCode] = &bindingEntry{AgentKey: key, ExpiresAt: now.Add(bindingCodeTTL)}
-		} else if binding.AgentKey != key {
+		codeHash := clientTokenHash(bindCode)
+		if binding := s.bindings[codeHash]; binding == nil && s.pairingInvites[codeHash] == nil {
+			s.bindings[codeHash] = &bindingEntry{AgentKey: key, ExpiresAt: now.Add(bindingCodeTTL)}
+		} else if binding != nil && binding.AgentKey == key {
+			// Same Agent reconnect: preserve the original one-use state and expiry.
+		} else {
 			bindCode = ""
 		}
 	}
 	s.agents[key] = &agentEntry{
-		UserID:      userID,
-		DeviceID:    deviceID,
-		BindCode:    bindCode,
-		RemoteAddr:  remoteAddr,
-		ConnectedAt: now,
-		LastSeenAt:  now,
-		peer:        p,
+		UserID:       userID,
+		DeviceID:     deviceID,
+		BindCodeHash: clientTokenHash(bindCode),
+		RemoteAddr:   remoteAddr,
+		ConnectedAt:  now,
+		LastSeenAt:   now,
+		peer:         p,
 	}
 
 	s.agentLock.Unlock()
@@ -233,12 +236,12 @@ func (s *Server) getAgentByBindCode(bindCode string) *agentEntry {
 	s.agentLock.RLock()
 	defer s.agentLock.RUnlock()
 
-	binding := s.bindings[bindCode]
+	binding := s.bindings[clientTokenHash(bindCode)]
 	if binding == nil || binding.Consumed || !time.Now().Before(binding.ExpiresAt) {
 		return nil
 	}
 	agent := s.agents[binding.AgentKey]
-	if agent == nil || agent.BindCode != bindCode {
+	if agent == nil || agent.BindCodeHash != clientTokenHash(bindCode) {
 		return nil
 	}
 	entry := *agent
@@ -290,11 +293,11 @@ func (s *Server) registerClient(requestID string, requestType protocol.MessageTy
 	}
 
 	now := time.Now()
+	clientID := s.clientIDForToken(userID, deviceID, clientToken)
 
 	s.clientLock.Lock()
 	defer s.clientLock.Unlock()
 	s.pruneExpiredClientRoutesLocked(now)
-	clientID := clientTokenHash(clientToken)
 	if previous := s.clients[requestID]; previous != nil {
 		if previous.originalSocketOnly() || previous.UserID != userID || previous.DeviceID != deviceID || previous.ClientID != clientID {
 			return false
@@ -457,6 +460,7 @@ func (s *Server) rebindClientRequest(requestID string, userID string, deviceID s
 	if requestID == "" || userID == "" || deviceID == "" || clientToken == "" || p == nil {
 		return false
 	}
+	clientID := s.clientIDForToken(userID, deviceID, clientToken)
 
 	s.clientLock.Lock()
 	defer s.clientLock.Unlock()
@@ -468,7 +472,7 @@ func (s *Server) rebindClientRequest(requestID string, userID string, deviceID s
 		}
 		return false
 	}
-	if client.originalSocketOnly() || client.UserID != userID || client.DeviceID != deviceID || client.ClientID != clientTokenHash(clientToken) {
+	if client.originalSocketOnly() || client.UserID != userID || client.DeviceID != deviceID || client.ClientID != clientID {
 		return false
 	}
 	client.peer = p
@@ -540,6 +544,7 @@ func (s *Server) registerClientConnection(p *peer, userID string, deviceID strin
 	if p == nil || userID == "" || deviceID == "" || clientToken == "" {
 		return
 	}
+	clientID := s.clientIDForToken(userID, deviceID, clientToken)
 	// Serialize identity changes with writes that validate the socket owner.
 	p.writeMu.Lock()
 	s.clientLock.Lock()
@@ -548,7 +553,7 @@ func (s *Server) registerClientConnection(p *peer, userID string, deviceID strin
 	}
 	newConnection := s.connections[p] == nil
 	identity := &clientConnection{
-		UserID: userID, DeviceID: deviceID, ClientID: clientTokenHash(clientToken), RemoteAddr: remoteAddr, LastSeenAt: time.Now(),
+		UserID: userID, DeviceID: deviceID, ClientID: clientID, RemoteAddr: remoteAddr, LastSeenAt: time.Now(),
 	}
 	previous := s.connections[p]
 	if previous != nil {

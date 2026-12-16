@@ -2,8 +2,16 @@ package authorization
 
 import "time"
 
+const (
+	RoleAdmin  = "admin"
+	RoleDevice = "device"
+)
+
 type ClientAuthorization struct {
 	ID         string
+	TokenHash  string
+	Role       string
+	IssuedBy   string
 	UserID     string
 	DeviceID   string
 	ClientName string
@@ -12,6 +20,13 @@ type ClientAuthorization struct {
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
+}
+
+func (a ClientAuthorization) EffectiveRole() string {
+	if a.Role == "" {
+		return RoleAdmin // Legacy authorizations predate roles and retain management access.
+	}
+	return a.Role
 }
 
 func (a ClientAuthorization) ActiveAt(now time.Time) bool {

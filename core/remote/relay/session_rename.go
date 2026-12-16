@@ -31,6 +31,7 @@ func (s *Server) routeSessionRename(p *peer, remoteAddr string, message protocol
 
 func (s *Server) registerSessionRename(p *peer, remoteAddr string, message protocol.Message) (*clientEntry, error) {
 	now := time.Now()
+	clientID := s.clientIDForToken(message.UserID, message.DeviceID, message.ClientToken)
 	s.clientLock.Lock()
 	defer s.clientLock.Unlock()
 	s.pruneExpiredClientRoutesLocked(now)
@@ -39,7 +40,7 @@ func (s *Server) registerSessionRename(p *peer, remoteAddr string, message proto
 	}
 	route := &clientEntry{
 		RequestID: message.RequestID, RequestType: message.Type, UserID: message.UserID, DeviceID: message.DeviceID,
-		ClientID: clientTokenHash(message.ClientToken), RemoteAddr: remoteAddr, ConnectedAt: now, LastSeenAt: now,
+		ClientID: clientID, RemoteAddr: remoteAddr, ConnectedAt: now, LastSeenAt: now,
 		peer: p, renameSessionID: message.SessionID,
 	}
 	s.clients[message.RequestID] = route

@@ -49,6 +49,20 @@ func (s *Store) Get(_ context.Context, id string) (domainauthorization.ClientAut
 	return authorization, nil
 }
 
+func (s *Store) GetByTokenHash(_ context.Context, tokenHash string) (domainauthorization.ClientAuthorization, error) {
+	if tokenHash == "" {
+		return domainauthorization.ClientAuthorization{}, authorizationport.ErrNotFound
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, authorization := range s.authorizations {
+		if authorization.TokenHash == tokenHash {
+			return authorization, nil
+		}
+	}
+	return domainauthorization.ClientAuthorization{}, authorizationport.ErrNotFound
+}
+
 func (s *Store) Touch(_ context.Context, id string, lastSeenAt time.Time) error {
 	if id == "" {
 		return authorizationport.ErrNotFound

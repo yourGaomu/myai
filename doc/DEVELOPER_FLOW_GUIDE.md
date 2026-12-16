@@ -54,7 +54,7 @@ sequenceDiagram
     participant Data as Mongo / Redis / SQLite
 
     Phone->>Relay: HTTP /pair
-    Relay-->>Phone: client_token + user_id + device_id
+    Relay-->>Phone: authorization_id + role + client_token + user_id/device_id
     Phone->>Relay: WebSocket /ws/client
     Agent->>Relay: WebSocket /ws/agent + agent_online
     Phone->>Relay: user_message / session_* / file_*
@@ -181,7 +181,7 @@ go run . agent `
 | `--relay-token` | `MYAI_RELAY_AGENT_TOKEN` | 当前 `user/device` 对应的 Agent 凭据 | 空值、身份或 Token 与 Relay 配置不一致时连接失败 |
 | `--user` | `local` | Relay 路由中的用户标识 | 空值启动失败 |
 | `--device` | `pc-local` | 同一用户下的电脑标识 | 空值启动失败 |
-| `--bind-code` | 空 | 固定配对码；为空时 Agent 自动生成 6 位码 | 不是启动失败条件 |
+| `--bind-code` | 空 | 固定配对码；为空时 Agent 自动生成 8 位无歧义字母数字码（排除 `0/1/I/O`） | 不是启动失败条件 |
 | `--workspace` | `.` | 本地工具、文件预览、SQLite 历史的工作区根目录 | 不是目录时初始化失败 |
 
 `--bind-code` 适合开发调试或固定设备；正常情况下让 Agent 打印随机码即可。
@@ -316,7 +316,8 @@ cmd.relayCmd.RunE
 |---|---|
 | `GET /health` | 返回 `{"status":"ok"}` |
 | `GET /agents` | Agent 凭据可查看全部在线 Agent；已配对客户端只能查看自己的 `user/device` |
-| `POST /pair` | 使用绑定码配对手机 |
+| `POST /pair` | 使用绑定码配对客户端；Agent 初始码首次配对为管理员，管理员邀请兑换为普通设备或管理员 |
+| `POST /pairing/invites` | 管理员签发 5 分钟有效、仅可兑换一次的设备/管理员邀请 |
 | `GET /authorizations` | 查询授权记录 |
 | `POST /authorizations/revoke` | 撤销授权 |
 | `GET /ws/agent` | PC Agent WebSocket |
@@ -340,7 +341,7 @@ POST http://192.168.1.23:18080/pair
 Content-Type: application/json
 
 {
-  "bind_code": "123456",
+  "bind_code": "7K3M9R2A",
   "client_name": "Mobile android"
 }
 ```
@@ -351,6 +352,8 @@ Content-Type: application/json
 {
   "user_id": "local",
   "device_id": "pc-local",
+  "authorization_id": "f4a40a2a-32bd-4d7c-a64b-e0671a8d79a1",
+  "role": "admin",
   "client_token": "base64url-random-token"
 }
 ```
@@ -359,8 +362,8 @@ Content-Type: application/json
 
 ```text
 relay.Server.handlePair                     core/remote/relay/pair.go
-  -> getAgentByBindCode(bindCode)
-  -> authorizeClient(userID, deviceID, clientName, remoteAddr)
+  -> consumePairingCode(bindCode)
+  -> authorizeClientWithRole(agent.UserID, agent.DeviceID, clientName, remoteAddr, role, issuedBy)
      -> 生成 32 字节随机 token
      -> 仅保存 SHA-256(token) 到授权仓库
      -> 默认有效期 30 天
@@ -368,6 +371,27 @@ relay.Server.handlePair                     core/remote/relay/pair.go
 ```
 
 安全含义：Relay 后续只保存 token 哈希；手机客户端需要将 `client_token` 保存到本地设置。失去 token 后需要重新配对。
+
+### 5.4 多设备邀请与授权管理
+
+Agent 启动码首次兑换会创建管理员授权。管理员可通过 `POST /pairing/invites` 签发普通设备或管理员邀请，默认是普通设备邀请；邀请有效期 5 分钟且只能兑换一次。Relay 只在内存中保存邀请码哈希，Relay 重启会使未兑换的邀请码失效。
+
+已授权客户端调用 `GET /authorizations` 时，管理员可查看该 Agent 下全部设备，普通设备只会看到自己的授权。管理员通过 `POST /authorizations/revoke` 撤销指定授权；稳定授权 ID 与客户端 Token 分离，因此新增设备不会替换已有设备身份。撤销操作会保护最后一个管理员授权。
+
+移动端、平板端和 Web 管理界面都支持生成邀请、查看设备角色与最近活动、复制邀请码和撤销其他设备。管理员邀请权限仅用于授权管理；普通设备仍可正常聊天、调用工具和查看 AgentRun 输出。
+
+`POST /pairing/invites` 示例：
+
+```json
+{
+  "user_id": "local",
+  "device_id": "pc-local",
+  "client_name": "Tablet",
+  "role": "device"
+}
+```
+
+响应包含明文 `bind_code` 与 `expires_at`，明文邀请码只返回一次。多 Relay 实例部署时，最后管理员保护需要升级为跨实例原子操作；当前互斥锁只协调同一 Relay 进程内的并发请求。
 
 ## 6. 场景三：手机连接 WebSocket
 

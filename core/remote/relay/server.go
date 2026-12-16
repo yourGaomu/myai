@@ -31,6 +31,8 @@ type Server struct {
 	agentLock        sync.RWMutex
 	agents           map[agentIdentity]*agentEntry
 	bindings         map[string]*bindingEntry
+	pairingInvites   map[string]*pairingInviteEntry
+	adminLock        sync.Mutex
 	pairLimiter      pairRateLimiter
 	authStore        authorizationport.Store
 	clientLock       sync.RWMutex
@@ -103,6 +105,7 @@ func NewServer(addr string, authStore authorizationport.Store, options ...Option
 		addr:             addr,
 		agents:           make(map[agentIdentity]*agentEntry),
 		bindings:         make(map[string]*bindingEntry),
+		pairingInvites:   make(map[string]*pairingInviteEntry),
 		authStore:        authStore,
 		clients:          make(map[string]*clientEntry),
 		connections:      make(map[*peer]*clientConnection),
@@ -177,6 +180,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/agents", s.handleAgents)
 	mux.HandleFunc("/pair", s.handlePair)
+	mux.HandleFunc("/pairing/invites", s.handleCreatePairingInvite)
 	mux.HandleFunc("/authorizations", s.handleAuthorizations)
 	mux.HandleFunc("/authorizations/revoke", s.handleRevokeAuthorization)
 	mux.HandleFunc(protocol.MCPTrustCheckPath, s.handleMCPTrustCheck)

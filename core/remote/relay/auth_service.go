@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	domainauthorization "myai/core/domain/authorization"
 	authorizationport "myai/core/port/authorization"
 	"myai/core/remote/protocol"
@@ -21,18 +23,27 @@ const (
 )
 
 func (s *Server) authorizeClient(userID string, deviceID string, clientName string, remoteAddr string) (string, domainauthorization.ClientAuthorization, error) {
+	return s.authorizeClientWithRole(userID, deviceID, clientName, remoteAddr, domainauthorization.RoleAdmin, "")
+}
+
+func (s *Server) authorizeClientWithRole(userID string, deviceID string, clientName string, remoteAddr string, role string, issuedBy string) (string, domainauthorization.ClientAuthorization, error) {
 	if userID == "" || deviceID == "" {
 		return "", domainauthorization.ClientAuthorization{}, fmt.Errorf("user id or device id is empty")
 	}
-
+	role = normalizeAuthorizationRole(role)
+	if role == "" {
+		return "", domainauthorization.ClientAuthorization{}, fmt.Errorf("authorization role is invalid")
+	}
 	token, err := newClientToken()
 	if err != nil {
 		return "", domainauthorization.ClientAuthorization{}, err
 	}
-
 	now := time.Now()
 	authorization := domainauthorization.ClientAuthorization{
-		ID:         clientTokenHash(token),
+		ID:         uuid.NewString(),
+		TokenHash:  clientTokenHash(token),
+		Role:       role,
+		IssuedBy:   issuedBy,
 		UserID:     userID,
 		DeviceID:   deviceID,
 		ClientName: normalizeClientName(clientName),
@@ -44,10 +55,24 @@ func (s *Server) authorizeClient(userID string, deviceID string, clientName stri
 
 	ctx, cancel := authContext()
 	defer cancel()
+	if s.authStore == nil {
+		return "", domainauthorization.ClientAuthorization{}, clientAuthUnavailable
+	}
 	if err := s.authStore.Save(ctx, authorization); err != nil {
 		return "", domainauthorization.ClientAuthorization{}, err
 	}
 	return token, authorization, nil
+}
+
+func normalizeAuthorizationRole(role string) string {
+	switch role {
+	case domainauthorization.RoleAdmin:
+		return domainauthorization.RoleAdmin
+	case domainauthorization.RoleDevice:
+		return domainauthorization.RoleDevice
+	default:
+		return ""
+	}
 }
 
 type clientAuthError string
@@ -63,27 +88,49 @@ func (s *Server) validateClientToken(userID string, deviceID string, token strin
 	return s.checkClientToken(userID, deviceID, token) == nil
 }
 
-func (s *Server) checkClientToken(userID string, deviceID string, token string) error {
+func (s *Server) authenticateClient(userID string, deviceID string, token string) (domainauthorization.ClientAuthorization, error) {
 	if userID == "" || deviceID == "" || token == "" {
-		return clientAuthRejected
+		return domainauthorization.ClientAuthorization{}, clientAuthRejected
 	}
 	if s.authStore == nil {
-		return clientAuthUnavailable
+		return domainauthorization.ClientAuthorization{}, clientAuthUnavailable
 	}
 
 	ctx, cancel := authContext()
 	defer cancel()
-	id := clientTokenHash(token)
-	authorization, err := s.authStore.Get(ctx, id)
+	hash := clientTokenHash(token)
+	authorization, err := s.lookupAuthorizationByTokenHash(ctx, hash)
 	if err != nil {
-		return classifyClientAuthStoreError(err)
+		return domainauthorization.ClientAuthorization{}, classifyClientAuthStoreError(err)
 	}
 	now := time.Now()
-	if authorization.ID != id || authorization.UserID != userID || authorization.DeviceID != deviceID || !authorization.ActiveAt(now) {
-		return clientAuthRejected
+	legacy := authorization.TokenHash == ""
+	if authorization.ID == "" || authorization.UserID != userID || authorization.DeviceID != deviceID || !authorization.ActiveAt(now) || (legacy && authorization.ID != hash) || (!legacy && authorization.TokenHash != hash) {
+		return domainauthorization.ClientAuthorization{}, clientAuthRejected
 	}
+	if err := s.authStore.Touch(ctx, authorization.ID, now); err != nil {
+		return domainauthorization.ClientAuthorization{}, classifyClientAuthStoreError(err)
+	}
+	return authorization, nil
+}
 
-	return classifyClientAuthStoreError(s.authStore.Touch(ctx, id, now))
+func (s *Server) lookupAuthorizationByTokenHash(ctx context.Context, tokenHash string) (domainauthorization.ClientAuthorization, error) {
+	if store, ok := s.authStore.(authorizationport.TokenHashStore); ok {
+		authorization, err := store.GetByTokenHash(ctx, tokenHash)
+		if err == nil {
+			return authorization, nil
+		}
+		if !errors.Is(err, authorizationport.ErrNotFound) {
+			return domainauthorization.ClientAuthorization{}, err
+		}
+	}
+	// Migrate old records lazily: legacy authorizations used the token hash as _id.
+	return s.authStore.Get(ctx, tokenHash)
+}
+
+func (s *Server) checkClientToken(userID string, deviceID string, token string) error {
+	_, err := s.authenticateClient(userID, deviceID, token)
+	return err
 }
 
 func classifyClientAuthStoreError(err error) error {
@@ -97,6 +144,30 @@ func classifyClientAuthStoreError(err error) error {
 	}
 }
 
+func (s *Server) clientAuthorizationForToken(userID string, deviceID string, token string) (domainauthorization.ClientAuthorization, error) {
+	if s.authStore == nil || token == "" {
+		return domainauthorization.ClientAuthorization{}, clientAuthUnavailable
+	}
+	ctx, cancel := authContext()
+	defer cancel()
+	authorization, err := s.lookupAuthorizationByTokenHash(ctx, clientTokenHash(token))
+	if err != nil {
+		return domainauthorization.ClientAuthorization{}, classifyClientAuthStoreError(err)
+	}
+	if authorization.UserID != userID || authorization.DeviceID != deviceID {
+		return domainauthorization.ClientAuthorization{}, clientAuthRejected
+	}
+	return authorization, nil
+}
+
+func (s *Server) clientIDForToken(userID string, deviceID string, token string) string {
+	authorization, err := s.clientAuthorizationForToken(userID, deviceID, token)
+	if err == nil && authorization.ID != "" {
+		return authorization.ID
+	}
+	return clientTokenHash(token)
+}
+
 func (s *Server) listClientAuthorizations(userID string, deviceID string, token string) ([]AuthorizationInfo, error) {
 	ctx, cancel := authContext()
 	defer cancel()
@@ -104,8 +175,7 @@ func (s *Server) listClientAuthorizations(userID string, deviceID string, token 
 	if err != nil {
 		return nil, err
 	}
-
-	currentID := clientTokenHash(token)
+	currentID := s.clientIDForToken(userID, deviceID, token)
 	infos := make([]AuthorizationInfo, 0, len(authorizations))
 	for _, authorization := range authorizations {
 		infos = append(infos, authorizationInfoFromDomain(authorization, currentID))
@@ -114,6 +184,18 @@ func (s *Server) listClientAuthorizations(userID string, deviceID string, token 
 }
 
 func (s *Server) revokeClientAuthorization(id string, userID string, deviceID string) error {
+	return s.revokeClientAuthorizationInternal(id, userID, deviceID, false)
+}
+
+func (s *Server) revokeClientAuthorizationForAdmin(id string, userID string, deviceID string) error {
+	return s.revokeClientAuthorizationInternal(id, userID, deviceID, true)
+}
+
+func (s *Server) revokeClientAuthorizationInternal(id string, userID string, deviceID string, protectLastAdmin bool) error {
+	if protectLastAdmin {
+		s.adminLock.Lock()
+		defer s.adminLock.Unlock()
+	}
 	ctx, cancel := authContext()
 	defer cancel()
 	authorization, err := s.authStore.Get(ctx, id)
@@ -122,6 +204,21 @@ func (s *Server) revokeClientAuthorization(id string, userID string, deviceID st
 	}
 	if authorization.UserID != userID || authorization.DeviceID != deviceID {
 		return authorizationport.ErrNotFound
+	}
+	if protectLastAdmin && authorization.EffectiveRole() == domainauthorization.RoleAdmin {
+		active, listErr := s.authStore.ListActive(ctx, userID, deviceID)
+		if listErr != nil {
+			return listErr
+		}
+		admins := 0
+		for _, item := range active {
+			if item.EffectiveRole() == domainauthorization.RoleAdmin {
+				admins++
+			}
+		}
+		if admins <= 1 {
+			return fmt.Errorf("cannot revoke the last administrator")
+		}
 	}
 	if err := s.authStore.Revoke(ctx, id, time.Now()); err != nil {
 		return err

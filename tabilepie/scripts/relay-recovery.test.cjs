@@ -103,14 +103,14 @@ test("Relay URL migration preserves the issuer and rejects incomplete settings",
 test("pairing authorization ID lookup uses the paired HTTPS issuer with no redirect or token in URL", async () => {
   let fetchOwnAuthorizationID;
   const calls = [];
-  const id = "ab".repeat(32);
+  const id = "550e8400-e29b-41d4-a716-446655440000";
   let response = {};
   try {
     Module._load = (name, ...args) => {
       if (name === "expo/fetch") return { fetch: async (url, options) => {
         calls.push({ url, options });
         return { url, ok: true, redirected: false, json: async () => ({ authorizations: [
-          { current: false, id: "cd".repeat(32), ...identity }, { current: true, id, ...identity },
+          { current: false, id: "cd".repeat(32), role: "device", ...identity }, { current: true, id, role: "admin", ...identity },
         ] }), ...response };
       } };
       if (name === "../utils/relay") return { clientName: () => "test" };
@@ -132,9 +132,9 @@ test("pairing authorization ID lookup uses the paired HTTPS issuer with no redir
   await assert.rejects(fetchOwnAuthorizationID(pairing, signal));
   response = { json: async () => ({ authorizations: [{ current: true, id: pairing.clientToken, ...identity }] }) };
   await assert.rejects(fetchOwnAuthorizationID(pairing, signal));
-  response = { json: async () => ({ authorizations: [{ current: true, id, ...identity }] }) };
+  response = { json: async () => ({ authorizations: [{ current: true, id, role: "admin", ...identity }] }) };
   await assert.rejects(fetchOwnAuthorizationID({ ...pairing, clientToken: id }, signal));
-  response = { json: async () => ({ authorizations: [{ current: true, id, ...identity, device_id: "different-device" }] }) };
+  response = { json: async () => ({ authorizations: [{ current: true, id, role: "admin", ...identity, device_id: "different-device" }] }) };
   await assert.rejects(fetchOwnAuthorizationID(pairing, signal));
 });
 

@@ -170,7 +170,7 @@ func TestRelayUploadRouteCannotBeStolenByAnotherClient(t *testing.T) {
 	message.ClientToken = secondToken
 	writeTestMessage(t, second, message)
 	readTestMessage(t, second, protocol.TypeError)
-	if route := server.getClient("same-request"); route == nil || route.ClientID != clientTokenHash(firstToken) {
+	if route := server.getClient("same-request"); route == nil || route.ClientID != server.clientIDForToken("local", "pc-local", firstToken) {
 		t.Fatal("another paired client stole upload route")
 	}
 	message.ClientToken = firstToken

@@ -39,29 +39,95 @@ export async function pairWithRelay(relayURL: string, bindCode: string, signal: 
   }
 }
 
-export async function fetchOwnAuthorizationID(
-  pairing: Pick<RelayPairing, "relayURL" | "userID" | "deviceID" | "clientToken">,
-  signal: AbortSignal,
-): Promise<string> {
-  const { relayURL, userID, deviceID, clientToken } = pairing;
+export type RelayAuthorizationInfo = {
+  id: string;
+  user_id: string;
+  device_id: string;
+  client_name: string;
+  role: "admin" | "device";
+  current: boolean;
+  last_seen_at: string;
+  expires_at: string;
+};
+
+function authorizationURL(relayURL: string, userID: string, deviceID: string, clientToken: string) {
   if (!clientToken || !userID || !deviceID || !relayURL.startsWith("https://") || normalizeRelayUrl(relayURL) !== relayURL) {
-    throw new Error("Authorization lookup requires an HTTPS pairing");
+    throw new Error("Authorization request requires an HTTPS pairing");
   }
   const query = `user_id=${encodeURIComponent(userID)}&device_id=${encodeURIComponent(deviceID)}`;
-  const url = `${relayURL}/authorizations?${query}`;
-  // Expo fetch honors redirect: error on native, unlike legacy React Native fetch.
+  return `${relayURL}/authorizations?${query}`;
+}
+
+export async function fetchClientAuthorizations(
+  pairing: Pick<RelayPairing, "relayURL" | "userID" | "deviceID" | "clientToken">,
+  signal: AbortSignal,
+): Promise<RelayAuthorizationInfo[]> {
+  const url = authorizationURL(pairing.relayURL, pairing.userID, pairing.deviceID, pairing.clientToken);
   const response = await expoFetch(url, {
-    headers: { Authorization: `Bearer ${clientToken}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${pairing.clientToken}`, Accept: "application/json" },
     credentials: "omit", redirect: "error", signal,
   });
   if (!response.ok || response.redirected || response.url !== url) throw new Error("Authorization lookup failed");
   const data = await response.json() as { authorizations?: unknown[] } | null;
-  const current = Array.isArray(data?.authorizations) ? data.authorizations.filter((raw) => {
-    const entry = raw as { current?: unknown } | null;
-    return entry?.current === true;
+  return Array.isArray(data?.authorizations) ? data.authorizations.filter((raw): raw is RelayAuthorizationInfo => {
+    const entry = raw as Partial<RelayAuthorizationInfo> | null;
+    return Boolean(entry && typeof entry.id === "string" && entry.user_id === pairing.userID &&
+      entry.device_id === pairing.deviceID && (entry.role === "admin" || entry.role === "device") && typeof entry.current === "boolean");
   }) : [];
-  const entry = current[0] as { id?: unknown; user_id?: unknown; device_id?: unknown } | undefined;
-  if (current.length !== 1 || entry?.user_id !== userID || entry?.device_id !== deviceID ||
-      typeof entry?.id !== "string" || entry.id === clientToken || !/^[a-f0-9]{64}$/.test(entry.id)) throw new Error("Authorization ID not found");
+}
+
+export async function createPairingInvite(
+  pairing: Pick<RelayPairing, "relayURL" | "userID" | "deviceID" | "clientToken">,
+  signal: AbortSignal,
+  role: "admin" | "device" = "device",
+): Promise<{ bindCode: string; expiresAt: string }> {
+  const base = authorizationURL(pairing.relayURL, pairing.userID, pairing.deviceID, pairing.clientToken).split("/authorizations?")[0];
+  const url = `${base}/pairing/invites`;
+  const response = await expoFetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${pairing.clientToken}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ user_id: pairing.userID, device_id: pairing.deviceID, client_name: clientName(), role }),
+    credentials: "omit", redirect: "error", signal,
+  });
+  if (!response.ok || response.redirected || response.url !== url) {
+    if (response.status === 403) throw new Error("此设备没有添加其他设备的权限。");
+    if (response.status === 409) throw new Error("电脑端 Agent 当前离线，连接后再试。");
+    throw new Error(`生成配对码失败（HTTP ${response.status}）。`);
+  }
+  const data = await response.json() as { bind_code?: unknown; expires_at?: unknown };
+  if (typeof data.bind_code !== "string" || typeof data.expires_at !== "string") throw new Error("Relay 返回的配对码无效。");
+  return { bindCode: data.bind_code, expiresAt: data.expires_at };
+}
+
+export async function revokePairingAuthorization(
+  pairing: Pick<RelayPairing, "relayURL" | "userID" | "deviceID" | "clientToken">,
+  authorizationID: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const base = authorizationURL(pairing.relayURL, pairing.userID, pairing.deviceID, pairing.clientToken).split("/authorizations?")[0];
+  const url = `${base}/authorizations/revoke`;
+  const response = await expoFetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${pairing.clientToken}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ id: authorizationID, user_id: pairing.userID, device_id: pairing.deviceID }),
+    credentials: "omit", redirect: "error", signal,
+  });
+  if (!response.ok || response.redirected || response.url !== url) {
+    if (response.status === 409) throw new Error("不能撤销最后一台管理员设备。");
+    throw new Error(`撤销设备授权失败（HTTP ${response.status}）。`);
+  }
+}
+
+export async function fetchOwnAuthorizationID(
+  pairing: Pick<RelayPairing, "relayURL" | "userID" | "deviceID" | "clientToken">,
+  signal: AbortSignal,
+): Promise<string> {
+  const entries = await fetchClientAuthorizations(pairing, signal);
+  const current = entries.filter((entry) => entry.current);
+  const entry = current[0];
+  if (current.length !== 1 || !entry || entry.id === pairing.clientToken ||
+      !(/^[a-f0-9]{64}$/.test(entry.id) || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(entry.id))) {
+    throw new Error("Authorization ID not found");
+  }
   return entry.id;
 }

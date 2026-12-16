@@ -28,7 +28,7 @@
         <section class="panel">
           <h2>Pair</h2>
           <form id="pairForm" class="pair-form">
-            <input id="bindCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="000000" />
+            <input id="bindCode" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" maxlength="8" placeholder="8 位配对码" />
             <button id="pairButton" type="submit">Pair</button>
           </form>
           <p id="pairText">No device paired</p>
@@ -48,8 +48,13 @@
         <section class="panel">
           <div class="panel-head">
             <h2>Access</h2>
-            <button id="refreshAuth" class="icon-button" type="button" title="Refresh access">Refresh</button>
+            <div class="panel-actions">
+              <button id="createInvite" class="icon-button" type="button" hidden>Add device</button>
+              <button id="createAdminInvite" class="icon-button" type="button" hidden>Add admin</button>
+              <button id="refreshAuth" class="icon-button" type="button" title="Refresh access">Refresh</button>
+            </div>
           </div>
+          <p id="inviteText"></p>
           <div id="authList" class="auth-list"></div>
         </section>
 
