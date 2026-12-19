@@ -794,13 +794,15 @@ function updateJevTrace(trace) {
     node.className = "message event jev-trace";
     const summary = document.createElement("summary");
     const inputTitle = document.createElement("strong");
-    inputTitle.textContent = "Input";
+    inputTitle.textContent = "User request";
     const input = document.createElement("pre");
     const outputTitle = document.createElement("strong");
-    outputTitle.textContent = "Output";
+    outputTitle.textContent = "Jev decision";
     const output = document.createElement("pre");
-    node.append(summary, inputTitle, input, outputTitle, output);
-    entry = { node, summary, input, output, trace, requestedStatus: "" };
+    const metadata = document.createElement("small");
+    metadata.className = "jev-meta";
+    node.append(summary, inputTitle, input, outputTitle, output, metadata);
+    entry = { node, summary, input, output, metadata, trace, requestedStatus: "" };
     node.addEventListener("toggle", () => requestJevTraceDetails(entry));
     state.jevTraces.set(trace.trace_id, entry);
     el.messages.appendChild(node);
@@ -809,14 +811,25 @@ function updateJevTrace(trace) {
   if (entry.trace.status !== "started" && trace.status === "started") return;
   entry.trace = { ...entry.trace, ...trace };
   const value = entry.trace;
-  const status = value.status === "started" ? "Checking" : value.status === "succeeded" ? "Complete" : value.status.replaceAll("_", " ");
-  const routes = { plan_only: "plan awaits confirmation", plan_resume: "resume plan", chat: "chat" };
-  const result = value.choice ? ` · ${value.choice} (${Math.round((value.confidence ?? 0) * 100)}%)` : "";
-  const route = value.route ? ` · ${routes[value.route] || value.route}` : "";
+  const status = jevStatusLabel(value.status);
+  const request = jevRequestSummary(value.request_body);
+  const response = jevResponseSummary(value.response_body);
+  const choice = value.choice || response.choice;
+  const confidence = typeof value.confidence === "number" ? value.confidence : response.confidence;
+  const result = choice ? ` · ${jevChoiceLabel(choice)}` : "";
+  const route = value.route ? ` · ${jevActionLabel(value.route)}` : "";
   entry.summary.textContent = `Jev intent check · ${status}${result}${route}`;
-  entry.input.textContent = prettyJevBody(value.request_body) || "Open to load input";
-  entry.output.textContent = prettyJevBody(value.response_body) || (value.status === "started" ? "Waiting for response…" : "No response body");
-  if (value.response_truncated) entry.output.textContent += "\nResponse truncated.";
+  entry.input.textContent = request.text || (value.status === "started" ? "Loading request details…" : "No readable request details.");
+  if (choice) {
+    entry.output.textContent = `${jevChoiceLabel(choice)}${typeof confidence === "number" ? `\nConfidence: ${Math.round(confidence * 100)}%` : ""}\nNext: ${jevActionLabel(value.route || value.action)}`;
+    if (response.message) entry.output.textContent += `\n${response.message}`;
+  } else if (value.status === "started") {
+    entry.output.textContent = "Waiting for Jev to return a decision…";
+  } else {
+    entry.output.textContent = response.message || jevFailureLabel(value.status, value.error_code);
+  }
+  if (value.response_truncated) entry.output.textContent += "\nThe long response was safely truncated.";
+  entry.metadata.textContent = [value.response_model || value.requested_model, value.duration_ms ? `${value.duration_ms} ms` : "", value.http_status ? `HTTP ${value.http_status}` : ""].filter(Boolean).join(" · ");
   requestJevTraceDetails(entry);
 }
 
@@ -831,13 +844,68 @@ function requestJevTraceDetails(entry) {
   }
 }
 
-function prettyJevBody(body) {
-  if (!body) return "";
+function jevRequestSummary(body) {
+  if (!body) return { text: "" };
   try {
-    return JSON.stringify(JSON.parse(body), null, 2);
+    const root = JSON.parse(body);
+    const state = root?.state || {};
+    const parts = [];
+    if (typeof state.latest_request === "string" && state.latest_request.trim()) parts.push(state.latest_request.trim());
+    if (Array.isArray(state.recent_user_messages) && state.recent_user_messages.length) {
+      parts.push(`\nEarlier user messages\n${state.recent_user_messages.filter((item) => typeof item === "string" && item.trim()).slice(0, 4).join("\n")}`);
+    }
+    const plan = state.current_plan;
+    if (plan && typeof plan === "object") {
+      parts.push(plan.exists ? `\nCurrent plan: ${jevPlanStatusLabel(plan.status)}${plan.remaining_steps != null ? ` · ${plan.remaining_steps} steps remaining` : ""}${plan.goal ? `\nGoal: ${plan.goal}` : ""}` : "\nNo executable plan is available.");
+    }
+    return { text: parts.join("\n\n") };
   } catch {
-    return body;
+    return { text: "The request details could not be read." };
   }
+}
+
+function jevResponseSummary(body) {
+  if (!body) return {};
+  try {
+    const root = JSON.parse(body);
+    const intent = root?.answers?.intent;
+    const error = root?.error?.message || root?.message || root?.detail;
+    return {
+      choice: typeof intent?.choice === "string" ? intent.choice : "",
+      confidence: typeof intent?.confidence === "number" ? intent.confidence : undefined,
+      message: typeof error === "string" ? error.slice(0, 500) : "",
+    };
+  } catch {
+    return {};
+  }
+}
+
+function jevChoiceLabel(choice) {
+  return ({ conversation: "Conversation", explanation: "Explanation", implementation: "Project work", resume_plan: "Resume current plan" })[choice] || "Other decision";
+}
+
+function jevActionLabel(action) {
+  return ({ chat: "Continue with chat", plan_only: "Create a plan for review", plan_execute: "Create and execute a plan", plan_resume: "Resume the plan", test: "Connection test", fallback: "Use system rules" })[action] || "Continue based on the decision";
+}
+
+function jevPlanStatusLabel(status) {
+  return ({ draft: "awaiting confirmation", approved: "approved", running: "running", done: "completed", failed: "failed", canceled: "cancelled", paused: "paused" })[status] || "status unknown";
+}
+
+function jevStatusLabel(status) {
+  return ({ started: "Checking", succeeded: "Complete", http_error: "Service request failed", timeout: "Timed out", invalid_response: "Unrecognized response", cancelled: "Cancelled", record_error: "Could not save record" })[status] || "Not completed";
+}
+
+function jevFailureLabel(status, errorCode) {
+  const errors = {
+    request_failed: "The Jev service request failed. Check the service URL and connection.",
+    timeout: "The Jev service timed out. Try again later.",
+    invalid_json: "The Jev response was not a valid decision.",
+    invalid_choice: "The Jev response contained an unknown decision.",
+    cancelled: "This check was cancelled.",
+    trace_save_failed: "The decision was returned, but its record could not be saved.",
+  };
+  return errors[errorCode] || (status === "timeout" ? errors.timeout : "This check did not complete. Check the Jev service settings and retry.");
 }
 
 function showPermission(message) {

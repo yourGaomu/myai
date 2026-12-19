@@ -54,6 +54,7 @@ import type { ModelDeleteFeedback } from "../../utils/modelDelete";
 import { websocketURL } from "../../utils/relay";
 import { modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
 import { formatTokenCount } from "../../utils/tokenUsage";
+import { intentActionLabel, intentChoiceLabel, intentPlanStatusLabel, intentTraceErrorLabel, intentTraceStatusLabel, summarizeJevRequest, summarizeJevResponse } from "../../utils/intentTrace";
 import { fontFamily, radius, weight } from "../../constants/theme";
 
 function PairingAuthorizationID({ relayURL, userID, deviceID, clientToken, buttonFeedback }: {
@@ -2492,7 +2493,7 @@ export function SettingsPanel({
           <View>
             <Text style={styles.controlTitle}>判断记录 (Intent Traces)</Text>
             <Text style={styles.settingMeta}>
-              展示每次 Jev 请求的时间、状态、会话/请求 ID、路由决策、置信度与 HTTP 状态；点击记录可请求并查看完整 request_body 与 response_body。
+              展示 Jev 每次判断的输入摘要、识别结果、置信度与后续处理方式；模型、耗时和 HTTP 状态保留为排查信息。
             </Text>
           </View>
           <View style={styles.rowCompact}>
@@ -2692,6 +2693,10 @@ export function SettingsPanel({
               const detailLoading = intentTraceDetailLoadingID === trace.trace_id;
               const detailError = intentTraceDetailErrors[trace.trace_id] || "";
               const hasFullDetail = Boolean(intentTraceDetails[trace.trace_id]);
+              const requestView = summarizeJevRequest(detail.request_body);
+              const responseView = summarizeJevResponse(detail.response_body);
+              const displayChoice = detail.choice || responseView.choice;
+              const displayConfidence = typeof detail.confidence === "number" ? detail.confidence : responseView.confidence;
 
               return (
                 <View
@@ -2718,7 +2723,7 @@ export function SettingsPanel({
                         </View>
                         <View style={styles.intentRouteBadge}>
                           <Text style={styles.intentRouteBadgeText}>
-                            route: {traceRouteLabel(trace.route)}
+                            处理方式：{intentActionLabel(trace.route || trace.action)}
                           </Text>
                         </View>
                         <View style={styles.intentHttpBadge}>
@@ -2734,30 +2739,28 @@ export function SettingsPanel({
 
                     <View style={styles.triggerRow}>
                       <Text style={styles.triggerChip}>
-                        session: {trace.session_id ? `#${shortID(trace.session_id)}` : "无(测试)"}
+                        会话：{trace.session_id ? `#${shortID(trace.session_id)}` : "无(测试)"}
                       </Text>
                       <Text style={styles.triggerChip}>
-                        request: {trace.request_id ? `#${shortID(trace.request_id)}` : "-"}
+                        请求：{trace.request_id ? `#${shortID(trace.request_id)}` : "-"}
                       </Text>
                       <Text style={styles.triggerChip}>
-                        choice: {trace.choice || "-"}
+                        判断结果：{intentChoiceLabel(trace.choice)}
                       </Text>
                       <Text style={styles.triggerChip}>
-                        confidence:{" "}
-                        {typeof trace.confidence === "number"
-                          ? `${trace.confidence.toFixed(2)} (${(trace.confidence * 100).toFixed(0)}%)`
-                          : "-"}
+                        置信度：{" "}
+                        {typeof trace.confidence === "number" ? `${(trace.confidence * 100).toFixed(0)}%` : "-"}
                       </Text>
                       {trace.error_code ? (
                         <Text style={[styles.triggerChip, styles.intentErrorChip]}>
-                          error: {trace.error_code}
+                          失败原因：{intentTraceErrorLabel(trace.status, trace.error_code, trace.response_body)}
                         </Text>
                       ) : null}
                     </View>
 
                     <View style={styles.intentTraceFooterRow}>
                       <Text numberOfLines={1} style={styles.skillPath}>
-                        trace_id: #{shortID(trace.trace_id)} · model: {trace.response_model || trace.requested_model || "-"}
+                        记录 #{shortID(trace.trace_id)} · 模型： {trace.response_model || trace.requested_model || "-"}
                       </Text>
                       <View style={styles.rowCompact}>
                         <Text style={styles.checkpointToggle}>
@@ -2792,7 +2795,7 @@ export function SettingsPanel({
 
                       {detailLoading ? (
                         <View style={styles.contextLoadingRow}>
-                          <ButtonContent color={palette.ink2} loading text="正在请求判断详情 (intent_trace_get)..." />
+                          <ButtonContent color={palette.ink2} loading text="正在加载判断详情…" />
                         </View>
                       ) : null}
 
@@ -2823,60 +2826,79 @@ export function SettingsPanel({
                           响应模型: {detail.response_model || "-"}
                         </Text>
                         <Text style={styles.triggerChip}>
-                          action: {detail.action || "chat"}
+                          后续处理：{intentActionLabel(detail.route || detail.action)}
                         </Text>
                       </View>
 
                       {detail.response_truncated ? (
                         <Text style={styles.generationMessage}>
-                          响应体超过 64 KiB 上限，已被服务端安全截断 (response_truncated=true)。
+                          响应内容较长，服务端已安全截断。
                         </Text>
                       ) : null}
 
                       <View style={styles.contextSummaryBox}>
                         <View style={styles.contextSummaryHeader}>
-                          <Text style={styles.compactTitle}>request_body</Text>
-                          <Text style={styles.compactBadge}>请求内容</Text>
+                          <Text style={styles.compactTitle}>Jev 收到的判断内容</Text>
+                          <Text style={styles.compactBadge}>本轮输入</Text>
                         </View>
-                        {detail.request_body ? (
+                        {requestView.input ? (
                           <ScrollView nestedScrollEnabled style={styles.contextSummaryScroll}>
-                            <Text selectable style={styles.intentCodeText}>
-                              {formatTraceBody(detail.request_body)}
-                            </Text>
+                            <Text selectable style={styles.contextSummaryText}>{requestView.input}</Text>
                           </ScrollView>
                         ) : (
                           <Text style={styles.contextSummaryEmpty}>
-                            {detailLoading
-                              ? "正在加载 request_body..."
-                              : hasFullDetail
-                                ? "该记录无 request_body 内容。"
-                                : "正在等待详情返回..."}
+                            {detailLoading ? "正在读取用户请求…" : hasFullDetail ? "没有可显示的用户请求。" : "等待详情返回…"}
                           </Text>
                         )}
+                        {requestView.recentMessages.length > 0 ? (
+                          <View style={styles.sectionStack}>
+                            <Text style={styles.compactBadge}>参考的近期对话</Text>
+                            {requestView.recentMessages.map((message, index) => (
+                              <Text key={`${index}-${message.slice(0, 24)}`} selectable style={styles.contextSummaryText}>{message}</Text>
+                            ))}
+                          </View>
+                        ) : null}
+                        {requestView.currentPlan ? (
+                          <View style={styles.sectionStack}>
+                            <Text style={styles.compactBadge}>当前计划</Text>
+                            <Text style={styles.contextSummaryText}>
+                              {requestView.currentPlan.exists
+                                ? `存在可继续计划 · ${intentPlanStatusLabel(requestView.currentPlan.status)}${typeof requestView.currentPlan.remainingSteps === "number" ? ` · 剩余 ${requestView.currentPlan.remainingSteps} 步` : ""}`
+                                : "当前没有可继续的计划"}
+                            </Text>
+                            {requestView.currentPlan.goal ? <Text style={styles.contextSummaryEmpty}>计划目标：{requestView.currentPlan.goal}</Text> : null}
+                          </View>
+                        ) : null}
                       </View>
 
                       <View style={styles.contextSummaryBox}>
                         <View style={styles.contextSummaryHeader}>
-                          <Text style={styles.compactTitle}>response_body</Text>
-                          <Text style={styles.compactBadge}>
-                            {detail.response_truncated ? "已截断" : "响应内容"}
-                          </Text>
+                          <Text style={styles.compactTitle}>Jev 的判断结果</Text>
+                          <Text style={styles.compactBadge}>{intentTraceStatusLabel(detail.status)}</Text>
                         </View>
-                        {detail.response_body ? (
-                          <ScrollView nestedScrollEnabled style={styles.contextSummaryScroll}>
-                            <Text selectable style={styles.intentCodeText}>
-                              {formatTraceBody(detail.response_body)}
+                        {displayChoice ? (
+                          <View style={styles.sectionStack}>
+                            <Text style={styles.contextSummaryText}>{intentChoiceLabel(displayChoice)}</Text>
+                            <Text style={styles.contextSummaryEmpty}>
+                              {typeof displayConfidence === "number" ? `判断置信度 ${(displayConfidence * 100).toFixed(0)}%` : "服务未返回置信度"}
                             </Text>
-                          </ScrollView>
+                            <Text style={styles.contextSummaryEmpty}>后续处理：{intentActionLabel(detail.route || detail.action)}</Text>
+                          </View>
                         ) : (
                           <Text style={styles.contextSummaryEmpty}>
-                            {detailLoading
-                              ? "正在加载 response_body..."
-                              : hasFullDetail
-                                ? "该记录无 response_body 内容（例如请求超时或尚未完成）。"
-                                : "正在等待详情返回..."}
+                            {detail.status === "started"
+                              ? "等待 Jev 返回判断结果…"
+                              : detail.response_body
+                                ? intentTraceErrorLabel(detail.status, detail.error_code, detail.response_body)
+                                : detailLoading
+                                  ? "正在读取判断结果…"
+                                  : hasFullDetail
+                                    ? intentTraceErrorLabel(detail.status, detail.error_code, detail.response_body)
+                                    : "等待详情返回…"}
                           </Text>
                         )}
+                        {responseView.message && displayChoice ? <Text style={styles.contextSummaryEmpty}>{responseView.message}</Text> : null}
+                        {detail.response_truncated ? <Text style={styles.contextSummaryEmpty}>响应较长，服务端已安全截断。</Text> : null}
                       </View>
                     </View>
                   ) : null}
@@ -3363,20 +3385,7 @@ function intentStrategyLabel(strategy?: IntentStrategy): string {
 }
 
 function traceStatusLabel(status?: string): string {
-  switch (status) {
-    case "succeeded":
-      return "成功 (succeeded)";
-    case "started":
-      return "请求中 (started)";
-    case "http_error":
-      return "HTTP 错误 (http_error)";
-    case "timeout":
-      return "超时 (timeout)";
-    case "invalid_response":
-      return "响应无效 (invalid_response)";
-    default:
-      return status || "未知";
-  }
+  return intentTraceStatusLabel(status);
 }
 
 function traceStatusBadgeStyle(status: string | undefined, styles: SettingsStyles) {
@@ -3390,24 +3399,6 @@ function traceStatusBadgeStyle(status: string | undefined, styles: SettingsStyle
   }
 }
 
-function traceRouteLabel(route?: string): string {
-  switch (route) {
-    case "direct":
-      return "direct (直接回复)";
-    case "plan_only":
-      return "plan_only (生成计划)";
-    case "plan_execute":
-      return "plan_execute (计划并执行)";
-    case "plan_resume":
-      return "plan_resume (恢复计划)";
-    case "fallback":
-      return "fallback (回退系统规则)";
-    case "test":
-      return "test (测试连接)";
-    default:
-      return route || "-";
-  }
-}
 
 function formatTraceTime(value?: string): string {
   if (!value) {
@@ -3421,20 +3412,6 @@ function formatTraceTime(value?: string): string {
   return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function formatTraceBody(body?: string): string {
-  if (!body) {
-    return "";
-  }
-  const trimmed = body.trim();
-  if (!trimmed) {
-    return body;
-  }
-  try {
-    return JSON.stringify(JSON.parse(trimmed), null, 2);
-  } catch {
-    return body;
-  }
-}
 
 type SettingsStyles = ReturnType<typeof createStyles>;
 

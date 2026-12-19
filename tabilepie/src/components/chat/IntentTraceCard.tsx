@@ -5,6 +5,7 @@ import { Feather } from "@expo/vector-icons";
 import { font } from "../../constants/theme";
 import type { IntentTracePayload } from "../../protocol";
 import type { ButtonFeedback } from "../../types/ui";
+import { intentActionLabel, intentChoiceLabel, intentPlanStatusLabel, intentTraceErrorLabel, intentTraceStatusLabel, summarizeJevRequest, summarizeJevResponse } from "../../utils/intentTrace";
 import { useAppTheme, useThemedStyles } from "../../theme/ThemeProvider";
 import { useChatStyles } from "./styles";
 
@@ -16,17 +17,6 @@ type DetailSource = {
 };
 
 export const IntentTraceDetailContext = createContext<DetailSource | null>(null);
-
-const choices: Record<string, string> = {
-  conversation: "普通对话", explanation: "解释说明", implementation: "项目实现", resume_plan: "继续计划",
-};
-const routes: Record<string, string> = {
-  chat: "普通聊天", plan_only: "生成计划，等待确认", plan_execute: "建议规划并执行", plan_resume: "恢复计划",
-};
-const failures: Record<string, string> = {
-  http_error: "请求失败", timeout: "请求超时", invalid_response: "响应无法解析",
-  cancelled: "已取消", record_error: "记录保存失败",
-};
 
 export function IntentTraceCard({ buttonFeedback, trace: summary }: { buttonFeedback: ButtonFeedback; trace: IntentTracePayload }) {
   const { palette } = useAppTheme();
@@ -42,13 +32,17 @@ export function IntentTraceCard({ buttonFeedback, trace: summary }: { buttonFeed
   const failed = !started && !succeeded;
   const requestBody = trace.request_body ?? detail?.request_body;
   const responseBody = trace.response_body ?? detail?.response_body;
+  const requestView = summarizeJevRequest(requestBody);
+  const responseView = summarizeJevResponse(responseBody);
+  const choice = trace.choice || responseView.choice;
+  const confidence = typeof trace.confidence === "number" ? trace.confidence : responseView.confidence;
   const needsDetails = !requestBody || (!started && !responseBody && detail?.status !== trace.status);
   const request = source?.request;
   const requested = useRef("");
   const requestKey = `${trace.trace_id}:${trace.status}`;
   const error = source?.errors[trace.trace_id];
   const loading = source?.loadingID === trace.trace_id;
-  const input = readLatestRequest(requestBody);
+  const input = requestView.input;
 
   useEffect(() => {
     if (!expanded || !needsDetails || loading || !request || requested.current === requestKey) return;
@@ -56,7 +50,7 @@ export function IntentTraceCard({ buttonFeedback, trace: summary }: { buttonFeed
     request(trace.trace_id);
   }, [expanded, loading, needsDetails, request, requestKey, trace.trace_id]);
 
-  const status = started ? "调用中" : succeeded ? "已返回" : failures[trace.status] || "调用失败";
+  const status = intentTraceStatusLabel(trace.status);
   return (
     <View style={[styles.message, styles.toolMessage]}>
       <Pressable
@@ -75,36 +69,71 @@ export function IntentTraceCard({ buttonFeedback, trace: summary }: { buttonFeed
         <Text style={[styles.toolSubtitle, failed && styles.toolErrorText]}>{status}</Text>
         <Feather color={palette.ink4} name={expanded ? "chevron-down" : "chevron-right"} size={14} />
       </Pressable>
-      {trace.choice ? (
+      {choice ? (
         <Text style={local.outcome}>
-          {choices[trace.choice] || trace.choice}
-          {` · 置信度 ${((trace.confidence ?? 0) * 100).toFixed(0)}%`}
-          {trace.route ? ` · ${routes[trace.route] || trace.route}` : ""}
+          {intentChoiceLabel(choice)}
+          {typeof confidence === "number" ? ` · 置信度 ${(confidence * 100).toFixed(0)}%` : ""}
+          {` · ${intentActionLabel(trace.route || trace.action)}`}
         </Text>
       ) : null}
       {expanded ? (
         <View style={styles.toolBody}>
           <Text style={styles.toolSectionTitle}>
-            {trace.response_model || trace.requested_model || "Jev"}
+            {trace.response_model || trace.requested_model || requestView.model || "Jev"}
             {!started ? ` · ${trace.duration_ms} ms` : ""}
             {trace.http_status ? ` · HTTP ${trace.http_status}` : ""}
           </Text>
-          {needsDetails && loading ? <Text style={local.caption}>正在读取调用详情…</Text> : null}
+          {needsDetails && loading ? <Text style={local.caption}>正在读取判断详情…</Text> : null}
           {needsDetails && error ? (
             <Pressable accessibilityRole="button" onPress={() => request?.(trace.trace_id)}>
-              <Text style={styles.toolErrorText}>{error}</Text>
+              <Text style={styles.toolErrorText}>{error} · 点击重试</Text>
             </Pressable>
           ) : null}
-          <View style={styles.toolSection}>
-            <Text style={styles.toolSectionTitle}>请求输入</Text>
-            <Text selectable style={styles.toolCode}>{formatJSON(requestBody) || (loading ? "读取中…" : "无可用记录")}</Text>
+
+          <View style={local.section}>
+            <Text style={local.sectionLabel}>本轮用户请求</Text>
+            <Text selectable style={local.body}>{input || (loading ? "正在读取请求内容…" : "没有可显示的请求内容")}</Text>
           </View>
-          <View style={styles.toolSection}>
-            <Text style={styles.toolSectionTitle}>原始输出</Text>
-            <Text selectable style={styles.toolCode}>
-              {formatJSON(responseBody) || (started ? "等待响应…" : loading ? "读取中…" : "无响应正文")}
-            </Text>
-            {trace.response_truncated ? <Text style={local.caption}>响应超过记录上限，已截断。</Text> : null}
+
+          {requestView.recentMessages.length > 0 ? (
+            <View style={local.section}>
+              <Text style={local.sectionLabel}>作为参考的近期对话</Text>
+              {requestView.recentMessages.map((message, index) => (
+                <Text key={`${index}-${message.slice(0, 24)}`} selectable style={local.contextText}>{message}</Text>
+              ))}
+            </View>
+          ) : null}
+
+          {requestView.currentPlan ? (
+            <View style={local.section}>
+              <Text style={local.sectionLabel}>当前计划状态</Text>
+              <Text style={local.body}>
+                {requestView.currentPlan.exists ? `存在可继续计划 · ${intentPlanStatusLabel(requestView.currentPlan.status)}` : "当前没有可继续的计划"}
+                {requestView.currentPlan.exists && typeof requestView.currentPlan.remainingSteps === "number"
+                  ? ` · 剩余 ${requestView.currentPlan.remainingSteps} 步` : ""}
+              </Text>
+              {requestView.currentPlan.goal ? <Text style={local.contextText}>计划目标：{requestView.currentPlan.goal}</Text> : null}
+            </View>
+          ) : null}
+
+          <View style={local.resultCard}>
+            <Text style={local.sectionLabel}>判断结果</Text>
+            {choice ? (
+              <>
+                <Text style={local.resultTitle}>{intentChoiceLabel(choice)}</Text>
+                <Text style={local.body}>
+                  {typeof confidence === "number" ? `置信度 ${(confidence * 100).toFixed(0)}%` : "服务未返回置信度"}
+                </Text>
+                <Text style={local.contextText}>后续处理：{intentActionLabel(trace.route || trace.action)}</Text>
+              </>
+            ) : (
+              <Text style={[local.body, failed && local.errorText]}>
+                {failed ? intentTraceErrorLabel(trace.status, trace.error_code, responseBody) : started ? "等待 Jev 返回判断结果…" : responseView.message || "没有可显示的判断结果"}
+              </Text>
+            )}
+            {responseView.message && choice ? <Text style={local.contextText}>{responseView.message}</Text> : null}
+            {failed && choice ? <Text style={local.errorText}>{intentTraceErrorLabel(trace.status, trace.error_code, responseBody)}</Text> : null}
+            {trace.response_truncated ? <Text style={local.contextText}>服务响应较长，已安全截断。</Text> : null}
           </View>
         </View>
       ) : null}
@@ -112,27 +141,15 @@ export function IntentTraceCard({ buttonFeedback, trace: summary }: { buttonFeed
   );
 }
 
-function readLatestRequest(body?: string) {
-  if (!body) return "";
-  try {
-    const value = JSON.parse(body)?.state?.latest_request;
-    return typeof value === "string" ? value : "";
-  } catch {
-    return "";
-  }
-}
-
-function formatJSON(body?: string) {
-  if (!body) return "";
-  try {
-    return JSON.stringify(JSON.parse(body), null, 2);
-  } catch {
-    return body;
-  }
-}
-
 const makeStyles = ({ palette }: ReturnType<typeof useAppTheme>) => StyleSheet.create({
   heading: { flex: 1, gap: 2, minWidth: 0 },
   caption: { color: palette.ink3, fontSize: font.caption, lineHeight: 17 },
   outcome: { color: palette.ink2, fontSize: font.caption, lineHeight: 18, marginLeft: 24 },
+  section: { backgroundColor: palette.well, borderRadius: 10, gap: 6, padding: 10 },
+  sectionLabel: { color: palette.ink3, fontSize: font.caption, fontWeight: "600" },
+  body: { color: palette.ink1, fontSize: font.label, lineHeight: 20 },
+  contextText: { color: palette.ink2, fontSize: font.caption, lineHeight: 18 },
+  resultCard: { backgroundColor: palette.brandWash, borderColor: palette.brandDeep, borderRadius: 12, borderWidth: 1, gap: 5, padding: 11 },
+  resultTitle: { color: palette.ink1, fontSize: font.title, fontWeight: "700" },
+  errorText: { color: palette.err },
 });

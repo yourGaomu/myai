@@ -312,6 +312,16 @@ textarea:focus {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  margin: 8px 0 12px;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.55;
+}
+
+.jev-trace .jev-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .message.error {
