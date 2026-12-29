@@ -12,6 +12,15 @@ import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalo
 import { MotionSettings } from "./sections/MotionSettings";
 import { ImageModelSettingsSection } from "./ImageModelSettingsSection";
 import { ModelRouteGroupsSection } from "./ModelRouteGroupsSection";
+import {
+  createEmptyModelForm,
+  modelCapabilitiesForEditor,
+  ThirdPartyModelFormModal,
+  validateModelForm,
+  type ModelFormDraft,
+  type ModelFormErrorField,
+  type ModelProtocol,
+} from "./ThirdPartyModelFormModal";
 import { SubagentPanel } from "../subagents/SubagentPanel";
 import { PluginPanel } from "../plugins/PluginPanel";
 import { mobileAndroidVersionCode, mobileAppVersion } from "../../constants/app";
@@ -353,7 +362,6 @@ const agentModes: Array<{ label: string; mode: SessionAgentMode; meta: string }>
   { label: "计划", mode: "plan", meta: "只读规划" },
 ];
 const contextPresets = [8, 16, 32, 64, 128];
-type ModelProtocol = "openai-chat-completions" | "anthropic-messages" | "google-generative-ai" | "mistral-chat" | "ollama-chat";
 
 type FeatherIconName = ComponentProps<typeof Feather>["name"];
 
@@ -386,49 +394,6 @@ const intentStrategies: Array<{
     meta: "关闭自动触发规划，仅在你手动把会话切换为 Plan 模式时才进行规划。",
   },
 ];
-
-const modelProtocols: Array<{ label: string; meta: string; protocol: ModelProtocol }> = [
-  { label: "OpenAI 兼容", meta: "聊天补全协议", protocol: "openai-chat-completions" },
-  { label: "Anthropic", meta: "消息协议", protocol: "anthropic-messages" },
-  { label: "Google Gemini", meta: "生成式 AI", protocol: "google-generative-ai" },
-  { label: "Mistral", meta: "原生对话协议", protocol: "mistral-chat" },
-  { label: "Ollama", meta: "本地原生对话", protocol: "ollama-chat" },
-];
-
-const modelInputTypes: Array<{ value: ModelInputType; label: string; meta: string }> = [
-  { value: "text", label: "文本", meta: "所有聊天模型都需要支持" },
-  { value: "image", label: "图片", meta: "适配器可传 JPEG / PNG" },
-  { value: "video", label: "视频", meta: "能力声明；视频传输尚未接入" },
-  { value: "pdf", label: "PDF", meta: "能力声明；PDF 当前不作为模型附件传输" },
-];
-
-const reasoningLevelOptions = ["low", "medium", "high", "xhigh", "max"];
-
-function defaultModelCapabilities(protocol: ModelProtocol): ModelCapabilities {
-  return {
-    input_types: [
-      "text",
-      ...(protocol === "openai-chat-completions" || protocol === "anthropic-messages" || protocol === "mistral-chat" || protocol === "google-generative-ai" ? ["image" as const] : []),
-    ],
-    conversation_system_messages: true,
-    structured_output: false,
-    native_web_search: false,
-    reasoning_levels: [],
-    reasoning_parameter_mapping: "",
-  };
-}
-
-function modelCapabilitiesForEditor(protocol: ModelProtocol, capabilities?: ModelCapabilities): ModelCapabilities {
-  const defaults = defaultModelCapabilities(protocol);
-  return {
-    ...defaults,
-    ...capabilities,
-    input_types: capabilities?.input_types?.length ? [...capabilities.input_types] : defaults.input_types,
-    reasoning_levels: capabilities?.reasoning_levels ? [...capabilities.reasoning_levels] : [],
-    reasoning_parameter_mapping: capabilities?.reasoning_parameter_mapping || "",
-  };
-}
-
 
 export function SettingsPanel({
   activeSection: selectedSection,
@@ -579,20 +544,8 @@ export function SettingsPanel({
   const [editingModelID, setEditingModelID] = useState("");
   const [modelFormSubmitting, setModelFormSubmitting] = useState(false);
   const [modelFormError, setModelFormError] = useState("");
-  const [modelForm, setModelForm] = useState({
-    id: "",
-    name: "",
-    provider: "custom",
-    protocol: "openai-chat-completions" as ModelProtocol,
-    authType: "bearer",
-    baseURL: "",
-    apiKey: "",
-    modelName: "",
-    defaultTemperature: "",
-    defaultTopP: "",
-    defaultMaxTokens: "",
-    capabilities: defaultModelCapabilities("openai-chat-completions"),
-  });
+  const [modelFormFieldErrors, setModelFormFieldErrors] = useState<Partial<Record<ModelFormErrorField, string>>>({});
+  const [modelForm, setModelForm] = useState<ModelFormDraft>(() => createEmptyModelForm());
   const effectiveIntentConfig = intentConfig || defaultIntentConfig;
   const [intentStrategy, setIntentStrategy] = useState<IntentStrategy>(effectiveIntentConfig.strategy);
   const [intentBaseURL, setIntentBaseURL] = useState(effectiveIntentConfig.base_url);
@@ -786,60 +739,11 @@ export function SettingsPanel({
     onSetContextWindowK(nextWindowK);
   };
 
-  const buildModelConfig = (allowEmptyAPIKey = false): ModelConfigDraft | null => {
-    const id = modelForm.id.trim();
-    const baseURL = modelForm.baseURL.trim();
-    const apiKey = modelForm.apiKey.trim();
-    const modelName = modelForm.modelName.trim() || id;
-    const baseURLRequired = modelForm.protocol === "openai-chat-completions" || modelForm.protocol === "ollama-chat";
-    if (!id || (baseURLRequired && !baseURL)) {
-      setModelFormError(baseURLRequired ? "模型 ID 和 Base URL 不能为空。" : "模型 ID 不能为空。");
-      return null;
-    }
-    if (modelForm.protocol === "google-generative-ai" && baseURL) {
-      setModelFormError("Google Gemini 当前不支持自定义 Base URL，请留空。");
-      return null;
-    }
-    if (modelForm.authType === "bearer" && !apiKey && !allowEmptyAPIKey) {
-      setModelFormError("Bearer Token 认证必须填写 API Key。");
-      return null;
-    }
-
-    const temperature = parseOptionalSetting(modelForm.defaultTemperature, "默认 Temperature", 0, 2);
-    const topP = parseOptionalSetting(modelForm.defaultTopP, "默认 Top P", 0, 1);
-    const maxTokens = parseOptionalInteger(modelForm.defaultMaxTokens, "默认最大输出 Token", 1, 131072);
-    const error = temperature.error || topP.error || maxTokens.error;
-    if (error) {
-      setModelFormError(error);
-      return null;
-    }
-
-    setModelFormError("");
-    return {
-      id,
-      name: modelForm.name.trim() || id,
-      provider: modelForm.provider.trim() || "custom",
-      protocol: modelForm.protocol,
-      auth_type: modelForm.authType,
-      base_url: baseURL,
-      api_key: apiKey,
-      model_name: modelName,
-      defaults: {
-        temperature: temperature.value,
-        top_p: topP.value,
-        max_output_tokens: maxTokens.value,
-      },
-      capabilities: modelForm.capabilities,
-    };
-  };
-
   const resetModelForm = () => {
     setEditingModelID("");
-    setModelForm({
-      id: "", name: "", provider: "custom", protocol: "openai-chat-completions", authType: "bearer", baseURL: "", apiKey: "", modelName: "",
-      defaultTemperature: "", defaultTopP: "", defaultMaxTokens: "",
-      capabilities: defaultModelCapabilities("openai-chat-completions"),
-    });
+    setModelFormError("");
+    setModelFormFieldErrors({});
+    setModelForm(createEmptyModelForm());
   };
 
   const openModelEditor = (model: ModelSummary) => {
@@ -859,6 +763,7 @@ export function SettingsPanel({
       capabilities: modelCapabilitiesForEditor((model.protocol as ModelProtocol) || "openai-chat-completions", model.capabilities),
     });
     setModelFormError("");
+    setModelFormFieldErrors({});
     onClearModelMessage();
     setModelFormOpen(true);
   };
@@ -873,24 +778,33 @@ export function SettingsPanel({
     if (modelMutationBusy) return;
     setModelFormOpen(false);
     setModelFormSubmitting(false);
-    setModelFormError("");
     resetModelForm();
   };
 
-  const saveModelForm = () => {
-    const config = buildModelConfig(Boolean(editingModelID));
-    if (!config) return;
+  const saveModelForm = (scrollToField: (field: ModelFormErrorField) => void) => {
+    const result = validateModelForm(modelForm, Boolean(editingModelID));
+    setModelFormError(result.error);
+    setModelFormFieldErrors(result.fieldErrors);
+    if (!result.config) {
+      if (result.firstErrorField) scrollToField(result.firstErrorField);
+      return;
+    }
     onClearModelMessage();
     setModelFormSubmitting(true);
-    if (editingModelID) onUpdateModelConfig(config);
-    else onAddModelConfig(config);
+    if (editingModelID) onUpdateModelConfig(result.config);
+    else onAddModelConfig(result.config);
   };
 
-  const testModelForm = () => {
-    const config = buildModelConfig(Boolean(editingModelID));
-    if (!config) return;
+  const testModelForm = (scrollToField: (field: ModelFormErrorField) => void) => {
+    const result = validateModelForm(modelForm, Boolean(editingModelID));
+    setModelFormError(result.error);
+    setModelFormFieldErrors(result.fieldErrors);
+    if (!result.config) {
+      if (result.firstErrorField) scrollToField(result.firstErrorField);
+      return;
+    }
     onClearModelMessage();
-    onTestModelConfig(config);
+    onTestModelConfig(result.config);
   };
 
   const confirmDeleteModel = (model: ModelSummary) => {
@@ -1038,206 +952,27 @@ export function SettingsPanel({
         <Text accessibilityLiveRegion="polite" style={modelMessageError ? styles.generationMessage : styles.generationSuccess}>{modelMessage}</Text>
       ) : null}
 
-      <ResponsiveFormModal
+      <ThirdPartyModelFormModal
+        busy={modelMutationBusy}
         buttonFeedback={buttonFeedback}
-        footer={(
-          <>
-            <Pressable disabled={modelMutationBusy} onPress={closeModelForm} style={({ pressed }) => buttonFeedback([styles.secondaryButton, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.ink1} text="取消" />
-            </Pressable>
-            <Pressable disabled={modelMutationBusy} onPress={testModelForm} style={({ pressed }) => buttonFeedback([styles.settingAction, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.ink1} loading={pendingActions.models} text="测试连接" />
-            </Pressable>
-            <Pressable disabled={modelMutationBusy} onPress={saveModelForm} style={({ pressed }) => buttonFeedback([styles.primaryActionButton, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.inkInverse} loading={pendingActions.models} text={editingModelID ? "保存修改" : "保存模型"} />
-            </Pressable>
-          </>
-        )}
+        editingModelID={editingModelID}
+        error={modelFormError}
+        fieldErrors={modelFormFieldErrors}
+        form={modelForm}
+        loading={pendingActions.models}
+        onChange={(updater) => {
+          setModelForm(updater);
+          if (modelFormError) {
+            setModelFormError("");
+            setModelFormFieldErrors({});
+          }
+        }}
         onClose={closeModelForm}
-        title={editingModelID ? "编辑模型" : "添加第三方模型"}
+        onSave={saveModelForm}
+        onTest={testModelForm}
+        serverError={modelMessageError ? modelMessage : ""}
         visible={modelFormOpen}
-      >
-        <View style={styles.controlBlock}>
-          <Text style={styles.settingMeta}>先选择模型协议，再填写该协议要求的连接信息。</Text>
-          <View style={styles.modeRow}>
-            {modelProtocols.map((item) => (
-              <Pressable
-                key={item.protocol}
-                onPress={() => setModelForm((current) => ({
-                  ...current,
-                  protocol: item.protocol,
-                  authType: item.protocol === "ollama-chat" ? "none" : "bearer",
-                  apiKey: item.protocol === "ollama-chat" ? "" : current.apiKey,
-                  baseURL: item.protocol === "google-generative-ai" ? "" : current.baseURL,
-                  capabilities: defaultModelCapabilities(item.protocol),
-                }))}
-                style={({ pressed }) => buttonFeedback([
-                  styles.modeChip,
-                  !wideLayout && styles.modeChipCompact,
-                  modelForm.protocol === item.protocol && styles.modeChipActive,
-                ], pressed)}
-              >
-                <Text style={styles.modeChipTitle}>{item.label}</Text>
-                <Text style={styles.modeChipMeta}>{item.meta}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.settingMeta}>{modelProtocolHelp(modelForm.protocol)}</Text>
-          {([
-            ["id", "模型 ID", "例如 deepseek-chat"],
-            ["name", "显示名称", "可选"],
-            ["provider", "服务商", "例如 deepseek、ollama"],
-            ["baseURL", "服务地址", modelProtocolPlaceholder(modelForm.protocol)],
-            ["apiKey", "API 密钥", "无认证服务可留空"],
-            ["modelName", "厂商模型名", "例如 deepseek-chat"],
-          ] as const).map(([key, label, placeholder]) => (
-            <TextInput
-              key={key}
-              autoCapitalize="none"
-              editable={key !== "baseURL" || modelForm.protocol !== "google-generative-ai"}
-              onChangeText={(value) => setModelForm((current) => ({ ...current, [key]: value }))}
-              placeholder={`${label}: ${placeholder}`}
-              placeholderTextColor={palette.ink4}
-              secureTextEntry={key === "apiKey"}
-              style={[styles.input, key === "baseURL" && modelForm.protocol === "google-generative-ai" && styles.disabledInput]}
-              value={modelForm[key]}
-            />
-          ))}
-          <Text style={styles.settingMeta}>{editingModelID ? "API 密钥留空表示保留原密钥" : "认证方式"}</Text>
-          <View style={styles.modeRow}>
-            {([
-              ["bearer", "Bearer 令牌", "需要 API 密钥"],
-              ["none", "无认证", "本地服务常用"],
-            ] as const).map(([value, label, meta]) => (
-              <Pressable
-                key={value}
-                disabled={(modelForm.protocol === "ollama-chat" && value !== "none") ||
-                  (value === "none" && modelForm.protocol !== "openai-chat-completions" && modelForm.protocol !== "ollama-chat")}
-                onPress={() => setModelForm((current) => ({
-                  ...current,
-                  authType: value,
-                  apiKey: value === "none" ? "" : current.apiKey,
-                }))}
-                style={({ pressed }) => buttonFeedback([
-                  styles.modeChip,
-                  !wideLayout && styles.modeChipCompact,
-                  modelForm.authType === value && styles.modeChipActive,
-                  ((modelForm.protocol === "ollama-chat" && value !== "none") ||
-                    (value === "none" && modelForm.protocol !== "openai-chat-completions" && modelForm.protocol !== "ollama-chat")) && styles.disabledButton,
-                ], pressed)}
-              >
-                <Text style={styles.modeChipTitle}>{label}</Text>
-                <Text style={styles.modeChipMeta}>{meta}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.settingMeta}>模型能力声明。图片通过协议适配器传输；视频与 PDF 目前仅保存能力标记，尚未接入对话请求传输。</Text>
-          <View style={styles.modeRow}>
-            {modelInputTypes.map((item) => {
-              const selected = modelForm.capabilities.input_types?.includes(item.value) ?? false;
-              const locked = item.value === "text";
-              return (
-                <Pressable
-                  key={item.value}
-                  disabled={locked}
-                  onPress={() => setModelForm((current) => {
-                    const currentTypes = current.capabilities.input_types || ["text"];
-                    const nextTypes = selected
-                      ? currentTypes.filter((value) => value !== item.value)
-                      : [...currentTypes, item.value];
-                    return { ...current, capabilities: { ...current.capabilities, input_types: nextTypes.includes("text") ? nextTypes : ["text", ...nextTypes] } };
-                  })}
-                  style={({ pressed }) => buttonFeedback([
-                    styles.modeChip,
-                    !wideLayout && styles.modeChipCompact,
-                    selected && styles.modeChipActive,
-                    locked && styles.disabledButton,
-                  ], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{item.label}</Text>
-                  <Text style={styles.modeChipMeta}>{item.meta}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.settingMeta}>模型能力</Text>
-          <View style={styles.modeRow}>
-            {([
-              ["structured_output", "结构化输出", "JSON Schema / JSON 模式"],
-              ["native_web_search", "原生联网搜索", "服务商能力声明；MyAI 工具另行配置"],
-              ["conversation_system_messages", "对话中系统消息", "支持 system 角色"],
-            ] as const).map(([key, label, meta]) => {
-              const selected = Boolean(modelForm.capabilities[key]);
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, [key]: !selected } }))}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{label}</Text>
-                  <Text style={styles.modeChipMeta}>{meta}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.settingMeta}>推理等级（从低到高）</Text>
-          <View style={styles.modeRow}>
-            {reasoningLevelOptions.map((level) => {
-              const selected = modelForm.capabilities.reasoning_levels?.includes(level) ?? false;
-              return (
-                <Pressable
-                  key={level}
-                  onPress={() => setModelForm((current) => {
-                    const levels = current.capabilities.reasoning_levels || [];
-                    return { ...current, capabilities: { ...current.capabilities, reasoning_levels: selected ? levels.filter((value) => value !== level) : [...levels, level] } };
-                  })}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{level}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <TextInput
-            autoCapitalize="none"
-            multiline
-            onChangeText={(value) => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, reasoning_parameter_mapping: value } }))}
-            placeholder='推理参数映射 JSON（可选，例如 {"thinking":{"type":"adaptive"}}）'
-            placeholderTextColor={palette.ink4}
-            style={[styles.input, styles.multilineInput]}
-            textAlignVertical="top"
-            value={modelForm.capabilities.reasoning_parameter_mapping || ""}
-          />
-          <Text style={styles.settingMeta}>模型默认生成参数（留空表示使用系统默认值）</Text>
-          <View style={[styles.row, styles.generationDefaultsRow]}>
-            <TextInput
-              keyboardType="decimal-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultTemperature: value }))}
-              placeholder="温度 0-2"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultTemperature}
-            />
-            <TextInput
-              keyboardType="decimal-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultTopP: value }))}
-              placeholder="核采样 0-1"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultTopP}
-            />
-            <TextInput
-              keyboardType="number-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultMaxTokens: value }))}
-              placeholder="最大输出长度"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultMaxTokens}
-            />
-          </View>
-          {modelFormError ? <Text style={styles.generationMessage}>{modelFormError}</Text> : null}
-        </View>
-      </ResponsiveFormModal>
+      />
 
       {concreteModels.length > 0 ? (
         <View style={styles.modelGrid}>
@@ -3342,36 +3077,6 @@ function planStatusLabel(status?: string) {
     case "failed": return "失败";
     case "canceled": return "已取消";
     default: return "空";
-  }
-}
-
-function modelProtocolHelp(protocol: ModelProtocol) {
-  switch (protocol) {
-    case "openai-chat-completions":
-      return "服务地址填写 API 根地址，例如 https://api.example.com/v1，不要填写 /chat/completions。";
-    case "anthropic-messages":
-      return "服务地址可留空使用 Anthropic 官方地址；自定义地址填写服务根地址。需要 API 密钥。";
-    case "google-generative-ai":
-      return "使用 Google 官方生成式 AI 地址，当前不支持自定义服务地址。需要 API 密钥。";
-    case "mistral-chat":
-      return "服务地址可留空使用 Mistral 官方地址；自定义地址填写服务根地址。需要 API 密钥。";
-    case "ollama-chat":
-      return "填写 Ollama 服务根地址，例如 http://127.0.0.1:11434，不要填写 /v1 或 /chat/completions。";
-  }
-}
-
-function modelProtocolPlaceholder(protocol: ModelProtocol) {
-  switch (protocol) {
-    case "openai-chat-completions":
-      return "例如 https://api.example.com/v1";
-    case "anthropic-messages":
-      return "可留空，或 https://api.anthropic.com";
-    case "google-generative-ai":
-      return "Google Gemini 不需要填写";
-    case "mistral-chat":
-      return "可留空，或 https://api.mistral.ai";
-    case "ollama-chat":
-      return "例如 http://127.0.0.1:11434";
   }
 }
 
