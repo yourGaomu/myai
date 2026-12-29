@@ -203,9 +203,9 @@ export function MotionSettings() {
                 style={({ pressed }) => [styles.actionBtn, styles.uploadBtn, pressed && styles.pressed]}
               >
                 {uploading ? (
-                  <ActivityIndicator color={palette.inkInverse} size="small" />
+                  <ActivityIndicator color={palette.brandLight} size="small" />
                 ) : (
-                  <Feather color={palette.inkInverse} name="upload" size={14} />
+                  <Feather color={palette.brandLight} name="upload" size={14} />
                 )}
                 <Text style={styles.uploadBtnText}>{custom ? "替换 GIF" : "选择 GIF"}</Text>
               </Pressable>
@@ -600,13 +600,15 @@ const makeStyles = ({ palette }: ReturnType<typeof useAppTheme>) =>
       paddingHorizontal: 12,
     },
     uploadBtn: {
-      backgroundColor: palette.brand,
+      backgroundColor: palette.surface2,
+      borderColor: palette.brandDeep,
+      borderWidth: 1,
       flex: 1,
     },
     uploadBtnText: {
-      color: palette.inkInverse,
+      color: palette.brandLight,
       fontSize: font.label,
-      fontWeight: weight.bold,
+      fontWeight: weight.semibold,
     },
     secondaryBtn: {
       backgroundColor: palette.surface2,

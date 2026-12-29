@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 
+import type { SessionPermissionMode } from "../../types/app";
 import type { ChatAttachment } from "../../types/chat";
 import type { ButtonFeedback } from "../../types/ui";
 import { attachmentKey, attachmentTitle, isImageAttachment, isUploadedAssetAttachment } from "../../utils/attachments";
@@ -12,6 +13,7 @@ import { useWallpaper } from "../../hooks/useWallpaperConfig";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
 import { BottomSheet } from "../common/BottomSheet";
 import { PulseDot, useReduceMotion } from "../common/MotionEffects";
+import { permissionModeOptions } from "../session/PermissionModePickerSheet";
 
 type Props = {
   attachedFiles: ChatAttachment[];
@@ -23,7 +25,9 @@ type Props = {
   onBrowseWorkspace: () => void;
   onChangeMessage: (value: string) => void;
   onFocus?: () => void;
+  onOpenModelPicker?: () => void;
   onOpenPermission?: () => void;
+  onOpenPermissionMode?: () => void;
   onOpenSession: () => void;
   onPause: () => void;
   onRemoveAttachedFile: (key: string) => void;
@@ -34,6 +38,8 @@ type Props = {
   pendingPause: boolean;
   pendingSend: boolean;
   pendingUpload: boolean;
+  permissionMode?: SessionPermissionMode;
+  permissionModeDisabled?: boolean;
   permissionSummary?: string;
   planMode: boolean;
   planPending: boolean;
@@ -187,7 +193,48 @@ export function Composer(props: Props) {
             <Feather color={planMode ? palette.brandLight : palette.ink2} name="list" size={15} />
             <Text style={[styles.chipButtonText, planMode && styles.chipButtonTextOn]}>规划</Text>
           </Pressable>
-          <Pressable accessibilityLabel="会话设置" onPress={props.onOpenSession} style={({ pressed }) => [styles.chipButton, styles.modelChip, pressed && styles.pressed]}>
+          {props.onOpenPermissionMode ? (
+            <Pressable
+              accessibilityLabel={`工具权限：${activePermissionOption.label}`}
+              accessibilityState={{ disabled: props.permissionModeDisabled }}
+              disabled={props.permissionModeDisabled}
+              onPress={props.onOpenPermissionMode}
+              style={({ pressed }) => [
+                styles.chipButton,
+                activePermissionOption.tone === "info" && styles.permChipInfo,
+                activePermissionOption.tone === "warn" && styles.permChipWarn,
+                pressed && styles.pressed,
+                props.permissionModeDisabled && styles.dimmed,
+              ]}
+            >
+              <Feather
+                color={
+                  activePermissionOption.tone === "warn"
+                    ? palette.warn
+                    : activePermissionOption.tone === "info"
+                      ? palette.cyan
+                      : palette.ink2
+                }
+                name={activePermissionOption.icon}
+                size={13}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.chipButtonText,
+                  activePermissionOption.tone === "info" && styles.permChipInfoText,
+                  activePermissionOption.tone === "warn" && styles.permChipWarnText,
+                ]}
+              >
+                {activePermissionOption.shortLabel}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityLabel="切换模型"
+            onPress={props.onOpenModelPicker ?? props.onOpenSession}
+            style={({ pressed }) => [styles.chipButton, styles.modelChip, pressed && styles.pressed]}
+          >
             <Text numberOfLines={1} style={[styles.chipButtonText, styles.modelText]}>{props.modelLabel}</Text>
             <Feather color={palette.ink4} name="chevron-down" size={13} />
           </Pressable>
@@ -352,6 +399,10 @@ const makeStyles = ({ font, palette, shadow }: AppTheme) =>
     chipButtonOn: { backgroundColor: palette.brandWash, borderColor: palette.brandDeep },
     chipButtonText: { color: palette.ink2, fontSize: font.caption + 0.5 },
     chipButtonTextOn: { color: palette.brandLight, fontWeight: weight.semibold },
+    permChipInfo: { backgroundColor: palette.cyanWash, borderColor: palette.cyan },
+    permChipInfoText: { color: palette.cyan, fontWeight: weight.semibold },
+    permChipWarn: { backgroundColor: palette.warnWash, borderColor: palette.warn },
+    permChipWarnText: { color: palette.warn, fontWeight: weight.semibold },
     modelChip: { flexShrink: 1, minWidth: 0 },
     modelText: { flexShrink: 1 },
     spacer: { flex: 1 },

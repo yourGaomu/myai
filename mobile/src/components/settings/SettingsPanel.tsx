@@ -2012,18 +2012,17 @@ export function SettingsPanel({
                     <View style={styles.recommendBadge}>
                       <Text style={styles.recommendBadgeText}>{item.badge}</Text>
                     </View>
-                    {savedActive ? (
-                      <View style={styles.intentSavedBadge}>
-                        <Text style={styles.intentSavedBadgeText}>当前生效</Text>
-                      </View>
-                    ) : null}
                   </View>
                   <Text style={styles.permissionCardMeta}>{item.meta}</Text>
                 </View>
 
-                {selected ? (
+                {savedActive ? (
+                  <View style={styles.intentSavedBadge}>
+                    <Text style={styles.intentSavedBadgeText}>当前生效</Text>
+                  </View>
+                ) : selected ? (
                   <View style={styles.permissionActiveBadge}>
-                    <Text style={styles.permissionActiveBadgeText}>已选中</Text>
+                    <Text style={styles.permissionActiveBadgeText}>待保存</Text>
                   </View>
                 ) : (
                   <View style={styles.permissionSelectBtn}>

@@ -113,7 +113,7 @@ export function SessionsPanel(props: Props) {
         <TextInput
           onChangeText={setQuery}
           placeholder="搜索全部对话标题…"
-          placeholderTextColor={palette.ink4}
+          placeholderTextColor={palette.ink3}
           style={styles.searchInput}
           value={query}
         />
@@ -214,11 +214,11 @@ const makeStyles = ({ palette }: AppTheme) =>
       borderWidth: 1,
       flexDirection: "row",
       gap: 8,
-      height: 40,
+      minHeight: 40,
       marginTop: 12,
       paddingHorizontal: 12,
     },
-    searchInput: { color: palette.ink1, flex: 1, fontSize: font.label, padding: 0 },
+    searchInput: { color: palette.ink1, flex: 1, fontSize: font.label, includeFontPadding: false, padding: 0, textAlignVertical: "center" },
     labelRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
     groupHeader: {
       color: palette.ink3,

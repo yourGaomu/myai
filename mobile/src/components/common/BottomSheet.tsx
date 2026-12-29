@@ -11,6 +11,7 @@ import { OverlayModal } from "./OverlayPortal";
 type Props = {
   accessibilityLabel: string;
   children: ReactNode;
+  footer?: ReactNode;
   onDismiss: () => void;
   visible: boolean;
 };
@@ -18,7 +19,7 @@ type Props = {
 const hiddenOffset = 640;
 
 // 底部弹层：遮罩淡入，面板从底部滑入；支持打断衔接与减弱动态。
-export function BottomSheet({ accessibilityLabel, children, onDismiss, visible }: Props) {
+export function BottomSheet({ accessibilityLabel, children, footer, onDismiss, visible }: Props) {
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -106,6 +107,7 @@ export function BottomSheet({ accessibilityLabel, children, onDismiss, visible }
           >
             {children}
           </ScrollView>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
         </Animated.View>
       </KeyboardAvoidingView>
     </OverlayModal>
@@ -145,5 +147,12 @@ const makeStyles = ({ palette, shadow }: AppTheme) =>
     },
     scrollContent: {
       paddingBottom: 14,
+    },
+    footer: {
+      backgroundColor: palette.surface2,
+      borderTopColor: palette.hairline,
+      borderTopWidth: 1,
+      paddingHorizontal: 18,
+      paddingTop: 12,
     },
   });

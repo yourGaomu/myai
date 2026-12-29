@@ -66,6 +66,8 @@ import { useIntentSettings } from "../hooks/useIntentSettings";
 import { useMCPState } from "../hooks/useMCPState";
 import { useMCPTrust } from "../hooks/useMCPTrust";
 import { SubagentInspectionModal } from "../components/subagents/SubagentInspectionModal";
+import { ModelPickerSheet } from "../components/session/ModelPickerSheet";
+import { PermissionModePickerSheet } from "../components/session/PermissionModePickerSheet";
 import { IntentTraceDetailContext } from "../components/chat/IntentTraceCard";
 import { MobileMainContent } from "./MobileMainContent";
 import { MobileScreenShell } from "./MobileScreenShell";
@@ -75,7 +77,7 @@ import { newRequestID } from "../utils/ids";
 import { formatBytes } from "../utils/format";
 import { activityToMotionSlot } from "../utils/motionRegistry";
 import { describeSessionContext, formatContextUsage } from "../utils/sessionContext";
-import { modelDisplayName, permissionLabel } from "../utils/session";
+import { modelDisplayName, normalizePermission, permissionLabel } from "../utils/session";
 import { baseName, dirName, toolTarget } from "../utils/toolDisplay";
 
 export function MobileAppScreen() {
@@ -327,6 +329,14 @@ function PairedWorkspace({
   const [drawerVisible, setDrawerVisible] = useState(false);
   // 新版布局的页面级状态：会话设置弹层、对话是否滚动（顶栏分隔线）、权限确认是否收起、设置详情页、文件预览
   const [sessionSheetVisible, setSessionSheetVisible] = useState(false);
+  const [modelPickerVisible, setModelPickerVisible] = useState(false);
+  const [permissionModePickerVisible, setPermissionModePickerVisible] = useState(false);
+  useEffect(() => {
+    if (viewMode !== "chat") {
+      setModelPickerVisible(false);
+      setPermissionModePickerVisible(false);
+    }
+  }, [viewMode]);
   const [sessionSheetContextFirst, setSessionSheetContextFirst] = useState(false);
   const [chatScrolled, setChatScrolled] = useState(false);
   const [chatNearHeader, setChatNearHeader] = useState(false);
@@ -1510,7 +1520,9 @@ function PairedWorkspace({
             chatScrollRef.current?.scrollToEnd({ animated: true });
           });
         }}
+        onOpenModelPicker={() => setModelPickerVisible(true)}
         onOpenPermission={() => setMinimizedPermissionID("")}
+        onOpenPermissionMode={() => setPermissionModePickerVisible(true)}
         onOpenSession={openSessionSheet}
         onPause={pauseSession}
         onRemoveAttachedFile={removeAttachedFile}
@@ -1521,6 +1533,8 @@ function PairedWorkspace({
         pendingPause={currentPauseBusy}
         pendingSend={Boolean(currentChat.pendingRequestID) || pendingActions.settings}
         pendingUpload={pendingActions.upload}
+        permissionMode={normalizePermission(activeSession?.permission_mode)}
+        permissionModeDisabled={!sessionID || !connected || pendingActions.settings}
         permissionSummary={pendingPermission && !permissionSheetVisible ? toolTarget(pendingPermission.name, pendingPermission.arguments) : undefined}
         planMode={planMode}
         planPending={pendingActions.settings || !sessionID}
@@ -2011,6 +2025,31 @@ function PairedWorkspace({
       </ResponsiveFormModal>
 
       {/* 会话设置：模型、对话/规划、工具权限、上下文 */}
+      <ModelPickerSheet
+        connected={connected}
+        currentModelID={currentModelID}
+        models={models}
+        onClose={() => setModelPickerVisible(false)}
+        onOpenSettings={() => {
+          setModelPickerVisible(false);
+          setSettingsSection("model");
+          setViewMode("settings");
+        }}
+        onSelectModel={(id) => {
+          if (id !== currentModelID) switchModel(id);
+        }}
+        pendingModels={pendingActions.models}
+        visible={modelPickerVisible}
+      />
+
+      <PermissionModePickerSheet
+        disabled={!sessionID || !connected || pendingActions.settings}
+        onClose={() => setPermissionModePickerVisible(false)}
+        onSelect={setPermissionMode}
+        value={normalizePermission(activeSession?.permission_mode)}
+        visible={permissionModePickerVisible}
+      />
+
       <SessionSheet
         activeSession={activeSession}
         connected={connected}

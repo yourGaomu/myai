@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
@@ -48,50 +48,17 @@ export function PermissionSheet({
   const body = displayPermission ? permissionBody(name, displayPermission.arguments) : "";
   const cwd = displayPermission ? toolCwd(displayPermission.arguments) : "";
   const isShell = toolKind(name) === "shell";
+  const [cmdExpanded, setCmdExpanded] = useState(false);
+  useEffect(() => {
+    setCmdExpanded(false);
+  }, [displayPermission?.approvalID]);
+  const longCmd = body.length > 320 || body.split("\n").length > 6;
   const scopeLabel = displayPermission?.permission
     ? `本会话始终允许此类（${displayPermission.permission}）操作`
     : `本会话始终允许调用 ${name}`;
 
-  return (
-    <BottomSheet accessibilityLabel="权限确认" onDismiss={active ? onMinimize : () => {}} visible={active}>
-      <View style={styles.head}>
-        <View style={styles.avatarWrap}>
-          <CharacterAvatar circular size={42} slot="attention" variant="avatar" />
-          <View style={styles.warnBadge}>
-            <Feather color={palette.warn} name="shield" size={11} />
-          </View>
-        </View>
-        <View style={styles.headText}>
-          <View style={styles.titleRow}>
-            <PulseDot color={palette.warn} size={7} />
-            <Text style={styles.title}>{permissionTitle(name)}</Text>
-          </View>
-          <Text style={styles.sub}>MyAI 请求在 {deviceID.trim() || "电脑"} 上执行</Text>
-        </View>
-      </View>
-
-      {body ? (
-        <View style={styles.cmd}>
-          <Text selectable style={styles.cmdText}>
-            {isShell ? <Text style={styles.prompt}>$ </Text> : null}
-            {body}
-          </Text>
-        </View>
-      ) : null}
-
-      <View style={styles.kv}>
-        <View style={styles.kvRow}>
-          <Text style={styles.kvKey}>工具</Text>
-          <Text style={styles.kvValue}>{name}{displayPermission?.permission ? ` · ${displayPermission.permission}` : ""}</Text>
-        </View>
-        {cwd ? (
-          <View style={styles.kvRow}>
-            <Text style={styles.kvKey}>目录</Text>
-            <Text style={styles.kvValue}>{cwd}</Text>
-          </View>
-        ) : null}
-      </View>
-
+  const footer = (
+    <View>
       <View style={styles.buttons}>
         <Pressable accessibilityRole="button" disabled={!active} onPress={onDeny} style={({ pressed }) => [styles.button, styles.deny, pressed && styles.pressed]}>
           <Text style={styles.denyText}>拒绝本次</Text>
@@ -102,7 +69,7 @@ export function PermissionSheet({
       </View>
 
       {displayPermission?.requireFreshConsent ? (
-        <Text style={styles.sub}>此操作需要单独确认。</Text>
+        <Text style={[styles.sub, styles.freshConsentNote]}>此操作需要单独确认。</Text>
       ) : onAllowSession ? (
         <Pressable
           accessibilityRole="button"
@@ -121,6 +88,58 @@ export function PermissionSheet({
           当前会话策略：<Text style={styles.policyValue}>{policyLabel}</Text> · 调整
         </Text>
       </Pressable>
+    </View>
+  );
+
+  return (
+    <BottomSheet accessibilityLabel="权限确认" footer={footer} onDismiss={active ? onMinimize : () => {}} visible={active}>
+      <View style={styles.head}>
+        <View style={styles.avatarWrap}>
+          <CharacterAvatar circular size={42} slot="attention" variant="avatar" />
+          <View style={styles.warnBadge}>
+            <Feather color={palette.warn} name="shield" size={11} />
+          </View>
+        </View>
+        <View style={styles.headText}>
+          <View style={styles.titleRow}>
+            <PulseDot color={palette.warn} size={7} />
+            <Text style={styles.title}>{permissionTitle(name)}</Text>
+          </View>
+          <Text style={styles.sub}>MyAI 请求在 {deviceID.trim() || "电脑"} 上执行</Text>
+        </View>
+      </View>
+
+      {body ? (
+        <View style={styles.cmd}>
+          <Text numberOfLines={longCmd && !cmdExpanded ? 6 : undefined} selectable style={styles.cmdText}>
+            {isShell ? <Text style={styles.prompt}>$ </Text> : null}
+            {body}
+          </Text>
+          {longCmd ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => setCmdExpanded((prev) => !prev)}
+              style={({ pressed }) => [styles.cmdToggle, pressed && styles.pressed]}
+            >
+              <Text style={styles.cmdToggleText}>{cmdExpanded ? "收起命令" : "展开完整命令"}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={styles.kv}>
+        <View style={styles.kvRow}>
+          <Text style={styles.kvKey}>工具</Text>
+          <Text style={styles.kvValue}>{name}{displayPermission?.permission ? ` · ${displayPermission.permission}` : ""}</Text>
+        </View>
+        {cwd ? (
+          <View style={styles.kvRow}>
+            <Text style={styles.kvKey}>目录</Text>
+            <Text style={styles.kvValue}>{cwd}</Text>
+          </View>
+        ) : null}
+      </View>
     </BottomSheet>
   );
 }
@@ -156,12 +175,15 @@ const makeStyles = ({ palette }: AppTheme) =>
       paddingVertical: 12,
     },
     cmdText: { color: palette.ink1, fontFamily: fontFamily.mono, fontSize: font.label - 0.5, lineHeight: 21 },
+    cmdToggle: { alignSelf: "flex-start", marginTop: 8, paddingVertical: 2 },
+    cmdToggleText: { color: palette.brandLight, fontSize: font.caption, fontWeight: weight.semibold },
     prompt: { color: palette.ink3 },
     kv: { gap: 6, marginTop: 12 },
     kvRow: { flexDirection: "row", gap: 14 },
     kvKey: { color: palette.ink3, fontSize: font.label - 0.5, minWidth: 28 },
     kvValue: { color: palette.ink1, flex: 1, fontFamily: fontFamily.mono, fontSize: font.caption, minWidth: 0 },
-    buttons: { flexDirection: "row", gap: 10, marginTop: 18 },
+    buttons: { flexDirection: "row", gap: 10 },
+    freshConsentNote: { marginTop: 8, textAlign: "center" },
     button: { alignItems: "center", borderRadius: radius.md, flex: 1, justifyContent: "center", minHeight: 46 },
     deny: { backgroundColor: palette.well, borderColor: palette.hairline, borderWidth: 1 },
     allow: { backgroundColor: palette.brand },
