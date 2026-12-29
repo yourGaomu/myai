@@ -12,6 +12,7 @@ import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalo
 import { MotionSettings } from "./sections/MotionSettings";
 import { ImageModelSettingsSection } from "./ImageModelSettingsSection";
 import { ModelRouteGroupsSection } from "./ModelRouteGroupsSection";
+import { JevRawPayloadModal } from "./JevRawPayloadModal";
 import {
   createEmptyModelForm,
   modelCapabilitiesForEditor,
@@ -63,7 +64,18 @@ import type { ModelDeleteFeedback } from "../../utils/modelDelete";
 import { websocketURL } from "../../utils/relay";
 import { modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
 import { formatTokenCount } from "../../utils/tokenUsage";
-import { intentActionLabel, intentChoiceLabel, intentPlanStatusLabel, intentTraceErrorLabel, intentTraceStatusLabel, summarizeJevRequest, summarizeJevResponse } from "../../utils/intentTrace";
+import {
+  buildAutoPlanOverviewItems,
+  formatReadableBaseURL,
+  formatReadableID,
+  intentActionLabel,
+  intentChoiceLabel,
+  intentPlanStatusLabel,
+  intentTraceErrorLabel,
+  intentTraceStatusLabel,
+  summarizeJevRequest,
+  summarizeJevResponse,
+} from "../../utils/intentTrace";
 import { fontFamily, radius, weight } from "../../constants/theme";
 
 function PairingAuthorizationID({ relayURL, userID, deviceID, clientToken, buttonFeedback }: {
@@ -557,7 +569,10 @@ export function SettingsPanel({
   const [intentFormError, setIntentFormError] = useState("");
   const [traceFilterMode, setTraceFilterMode] = useState<"all" | "current" | "custom">("all");
   const [traceCustomSessionID, setTraceCustomSessionID] = useState("");
+  const [traceFilterFocused, setTraceFilterFocused] = useState(false);
   const [selectedTraceID, setSelectedTraceID] = useState("");
+  const [expandedTraceInputs, setExpandedTraceInputs] = useState<Record<string, boolean>>({});
+  const [rawPayloadTrace, setRawPayloadTrace] = useState<IntentTracePayload | null>(null);
 
   // 列表页时没有选中分区；各分区的数据加载副作用只在对应详情页打开时触发
   const activeSection: SettingsSection | null = selectedSection;
@@ -1884,46 +1899,43 @@ export function SettingsPanel({
 
   const intentBusy = intentConfigLoading || intentConfigSaving || intentConfigTesting;
   const traceBusy = intentTraceListLoading || intentTraceClearing;
+  const autoPlanOverviewItems = buildAutoPlanOverviewItems(effectiveIntentConfig, intentStrategy);
+  const matchedFilterSession = sessions.find((sess) => sess.id === traceCustomSessionID.trim());
 
   const autoPlanSection = (
     <View style={styles.sectionStack}>
       {/* 顶部概览卡片 */}
-      <View style={[styles.settingCard, !wideLayout && styles.settingCardCompact]}>
-        <IconBox label="AP" />
-        <View style={[styles.flex, !wideLayout && styles.settingCardBody]}>
-          <Text style={styles.settingTitle}>自动规划 (Auto Plan)</Text>
-          <Text numberOfLines={2} style={styles.settingMeta}>
-            当前策略：{intentStrategyLabel(effectiveIntentConfig.strategy)}
-            {intentStrategy === "jev" || effectiveIntentConfig.strategy === "jev"
-              ? ` · 模型：${effectiveIntentConfig.model} · ${
-                  effectiveIntentConfig.has_api_key ? "已保存密钥 (has_api_key=true)" : "未配置密钥 (has_api_key=false)"
-                }`
-              : ""}
-          </Text>
-          {intentStrategy === "jev" || effectiveIntentConfig.strategy === "jev" ? (
-            <Text numberOfLines={1} style={styles.settingMeta}>
-              阈值：plan_confidence {effectiveIntentConfig.plan_confidence} / execute_confidence {effectiveIntentConfig.execute_confidence}
-            </Text>
-          ) : null}
-        </View>
-        <Pressable
-          disabled={!clientToken || intentBusy}
-          onPress={() => {
-            onClearIntentConfigFeedback();
-            onRequestIntentConfig();
-            if (intentStrategy === "jev") {
-              onRequestIntentTraces(effectiveTraceSessionID);
+      <View style={styles.autoPlanHeroCard}>
+        <View style={styles.autoPlanHeroTop}>
+          <IconBox label="AP" />
+          <Text numberOfLines={1} style={[styles.settingTitle, styles.autoPlanHeroTitle]}>自动规划</Text>
+          <Pressable
+            disabled={!clientToken || intentBusy}
+            onPress={() => {
+              onClearIntentConfigFeedback();
+              onRequestIntentConfig();
+              if (intentStrategy === "jev") {
+                onRequestIntentTraces(effectiveTraceSessionID);
+              }
+            }}
+            style={({ pressed }) =>
+              buttonFeedback(
+                [styles.settingAction, styles.autoPlanHeroAction, (!clientToken || intentBusy) && styles.disabledButton],
+                pressed,
+              )
             }
-          }}
-          style={({ pressed }) =>
-            buttonFeedback(
-              [styles.settingAction, (!clientToken || intentBusy) && styles.disabledButton],
-              pressed,
-            )
-          }
-        >
-          <ButtonContent color={palette.ink1} loading={intentConfigLoading} text={intentConfigLoading ? "读取中" : "刷新配置"} />
-        </Pressable>
+          >
+            <ButtonContent color={palette.ink1} loading={intentConfigLoading} text={intentConfigLoading ? "读取中" : "刷新配置"} />
+          </Pressable>
+        </View>
+        <View style={styles.autoPlanOverviewGrid}>
+          {autoPlanOverviewItems.map((item) => (
+            <View key={item.label} style={styles.autoPlanOverviewChip}>
+              <Text style={styles.autoPlanOverviewLabel}>{item.label}</Text>
+              <Text style={styles.autoPlanOverviewValue}>{item.value}</Text>
+            </View>
+          ))}
+        </View>
       </View>
 
       {/* 边界说明提示 */}
@@ -2067,10 +2079,10 @@ export function SettingsPanel({
           >
             <Text style={styles.intentKeyStatusText}>
               {intentClearAPIKey
-                ? "待清除密钥 (clear_api_key=true)"
+                ? "待清除密钥"
                 : effectiveIntentConfig.has_api_key
-                  ? "已配置密钥 (has_api_key=true)"
-                  : "无已存密钥 (has_api_key=false)"}
+                  ? "已配置密钥"
+                  : "未配置密钥"}
             </Text>
           </View>
         </View>
@@ -2103,68 +2115,68 @@ export function SettingsPanel({
         <View style={styles.generationField}>
           <View style={styles.generationFieldHeader}>
             <Text style={styles.generationLabel}>API Key (api_key)</Text>
-            <Text style={styles.generationEffective}>
-              {intentAPIKey.trim()
-                ? "将保存新密钥"
-                : intentClearAPIKey
-                  ? "保存时发送 clear_api_key=true"
-                  : effectiveIntentConfig.has_api_key
-                    ? "留空保留现有密钥"
-                    : "未设置密钥"}
-            </Text>
-          </View>
-          <View style={styles.generationInputRow}>
-            <TextInput
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!intentBusy}
-              onChangeText={(value) => {
-                setIntentAPIKey(value);
-                if (value.trim()) {
-                  setIntentClearAPIKey(false);
-                }
-                setIntentFormError("");
-              }}
-              placeholder={
-                intentClearAPIKey
-                  ? "已标记清除密钥；如输入新密钥将覆盖"
-                  : effectiveIntentConfig.has_api_key
-                    ? "留空表示保留旧密钥；输入新值则更新"
-                    : "输入 Jev Bearer API Key（不会回显）"
-              }
-              placeholderTextColor={palette.ink4}
-              secureTextEntry
-              style={[styles.input, styles.generationInput]}
-              value={intentAPIKey}
-            />
-            <Pressable
-              disabled={intentBusy}
-              onPress={() => {
-                const nextClear = !intentClearAPIKey;
-                setIntentClearAPIKey(nextClear);
-                if (nextClear) {
-                  setIntentAPIKey("");
-                }
-                setIntentFormError("");
-              }}
-              style={({ pressed }) =>
-                buttonFeedback(
-                  [
-                    styles.inheritButton,
-                    intentClearAPIKey && styles.modelActionDanger,
-                    intentBusy && styles.disabledButton,
-                  ],
-                  pressed,
-                )
-              }
-            >
-              <Text style={styles.inheritButtonText}>
-                {intentClearAPIKey ? "取消清除" : "清除密钥"}
+            <View style={styles.intentKeyHeaderActions}>
+              <Text style={styles.generationEffective}>
+                {intentAPIKey.trim()
+                  ? "将保存新密钥"
+                  : intentClearAPIKey
+                    ? "保存后清除"
+                    : effectiveIntentConfig.has_api_key
+                      ? "已配置"
+                      : "未配置"}
               </Text>
-            </Pressable>
+              <Pressable
+                disabled={intentBusy}
+                onPress={() => {
+                  const nextClear = !intentClearAPIKey;
+                  setIntentClearAPIKey(nextClear);
+                  if (nextClear) {
+                    setIntentAPIKey("");
+                  }
+                  setIntentFormError("");
+                }}
+                style={({ pressed }) =>
+                  buttonFeedback(
+                    [
+                      styles.intentKeyClearBtn,
+                      intentClearAPIKey && styles.modelActionDanger,
+                      intentBusy && styles.disabledButton,
+                    ],
+                    pressed,
+                  )
+                }
+              >
+                <Text style={styles.intentKeyClearBtnText}>
+                  {intentClearAPIKey ? "取消清除" : "清除密钥"}
+                </Text>
+              </Pressable>
+            </View>
           </View>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!intentBusy}
+            onChangeText={(value) => {
+              setIntentAPIKey(value);
+              if (value.trim()) {
+                setIntentClearAPIKey(false);
+              }
+              setIntentFormError("");
+            }}
+            placeholder={
+              intentClearAPIKey
+                ? "已标记清除；输入新密钥将覆盖"
+                : effectiveIntentConfig.has_api_key
+                  ? "留空保留现有密钥，输入新值可更新"
+                  : "输入 Jev API 密钥（不会回显）"
+            }
+            placeholderTextColor={palette.ink3}
+            secureTextEntry
+            style={styles.input}
+            value={intentAPIKey}
+          />
           <Text style={styles.generationMeta}>
-            安全策略：服务端仅返回 has_api_key，绝不在 UI、本地存储或日志中回显密钥。编辑框留空表示保留旧密钥；点击「清除密钥」并保存会显式发送 clear_api_key=true。
+            密钥仅保存在服务端且不会回显；留空保存将保留现有密钥，点击「清除密钥」并保存后移除。
           </Text>
         </View>
 
@@ -2445,14 +2457,34 @@ export function SettingsPanel({
 
         {traceFilterMode === "custom" ? (
           <View style={styles.sectionStack}>
+            {matchedFilterSession ? (
+              <View style={styles.traceFilterMatchedRow}>
+                <Text numberOfLines={1} style={styles.traceFilterMatchedText}>
+                  已选会话：{matchedFilterSession.title || "未命名会话"} · #{shortID(matchedFilterSession.id)}
+                </Text>
+                <Pressable
+                  disabled={traceBusy}
+                  onPress={() => {
+                    setTraceCustomSessionID("");
+                    setSelectedTraceID("");
+                  }}
+                  style={({ pressed }) => buttonFeedback(styles.traceFilterClearBtn, pressed)}
+                >
+                  <Text style={styles.traceFilterClearText}>清空</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.row}>
               <TextInput
                 autoCapitalize="none"
                 autoCorrect={false}
+                onBlur={() => setTraceFilterFocused(false)}
                 onChangeText={setTraceCustomSessionID}
+                onFocus={() => setTraceFilterFocused(true)}
                 placeholder="输入要筛选的 session_id"
-                placeholderTextColor={palette.ink4}
-                style={[styles.input, styles.flex]}
+                placeholderTextColor={palette.ink3}
+                selection={!traceFilterFocused && traceCustomSessionID ? { start: 0, end: 0 } : undefined}
+                style={[styles.input, styles.flex, styles.traceSessionInput]}
                 value={traceCustomSessionID}
               />
               <Pressable
@@ -2468,11 +2500,15 @@ export function SettingsPanel({
                   )
                 }
               >
-                <ButtonContent color={palette.ink1} loading={intentTraceListLoading} text="按会话查询" />
+                <ButtonContent color={palette.ink1} loading={intentTraceListLoading} text="查询" />
               </Pressable>
             </View>
             {sessions.length > 0 ? (
-              <View style={styles.triggerRow}>
+              <ScrollView
+                contentContainerStyle={styles.traceSessionChipRow}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+              >
                 {sessions.slice(0, 8).map((sess) => {
                   const activeChip = traceCustomSessionID.trim() === sess.id;
                   return (
@@ -2484,18 +2520,18 @@ export function SettingsPanel({
                       }}
                       style={({ pressed }) =>
                         buttonFeedback(
-                          [styles.modelAction, activeChip && styles.modelActionActive],
+                          [styles.modelAction, styles.traceSessionChip, activeChip && styles.modelActionActive],
                           pressed,
                         )
                       }
                     >
-                      <Text style={styles.modelActionText}>
+                      <Text numberOfLines={1} style={styles.modelActionText}>
                         {sess.title ? `${sess.title.slice(0, 10)} ` : ""}#{shortID(sess.id)}
                       </Text>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             ) : null}
           </View>
         ) : null}
@@ -2571,30 +2607,23 @@ export function SettingsPanel({
                       </Text>
                     </View>
 
-                    <View style={styles.triggerRow}>
-                      <Text style={styles.triggerChip}>
-                        会话：{trace.session_id ? `#${shortID(trace.session_id)}` : "无(测试)"}
+                    <View style={styles.intentTraceSummaryRow}>
+                      <Text numberOfLines={1} style={styles.intentTraceConclusion}>
+                        {intentChoiceLabel(trace.choice)}
                       </Text>
-                      <Text style={styles.triggerChip}>
-                        请求：{trace.request_id ? `#${shortID(trace.request_id)}` : "-"}
+                      <Text style={styles.intentTraceConfidence}>
+                        {typeof trace.confidence === "number" ? `置信度 ${(trace.confidence * 100).toFixed(0)}%` : "置信度 -"}
                       </Text>
-                      <Text style={styles.triggerChip}>
-                        判断结果：{intentChoiceLabel(trace.choice)}
-                      </Text>
-                      <Text style={styles.triggerChip}>
-                        置信度：{" "}
-                        {typeof trace.confidence === "number" ? `${(trace.confidence * 100).toFixed(0)}%` : "-"}
-                      </Text>
-                      {trace.error_code ? (
-                        <Text style={[styles.triggerChip, styles.intentErrorChip]}>
-                          失败原因：{intentTraceErrorLabel(trace.status, trace.error_code, trace.response_body)}
-                        </Text>
-                      ) : null}
                     </View>
+                    {trace.error_code || (trace.status !== "succeeded" && trace.status !== "started" && !trace.choice) ? (
+                      <Text numberOfLines={2} style={styles.intentTraceErrorText}>
+                        {intentTraceErrorLabel(trace.status, trace.error_code, trace.response_body)}
+                      </Text>
+                    ) : null}
 
                     <View style={styles.intentTraceFooterRow}>
                       <Text numberOfLines={1} style={styles.skillPath}>
-                        记录 #{shortID(trace.trace_id)} · 模型：{trace.response_model || trace.requested_model || "-"} · HTTP {trace.http_status || "-"}
+                        模型：{trace.response_model || trace.requested_model || "-"} · HTTP {trace.http_status || "-"}
                       </Text>
                       <View style={styles.rowCompact}>
                         <Text style={styles.checkpointToggle}>
@@ -2609,22 +2638,32 @@ export function SettingsPanel({
                     <View style={styles.intentTraceDetailBox}>
                       <View style={styles.contextSummaryHeader}>
                         <Text style={styles.compactTitle}>
-                          判断记录详情 (#{shortID(trace.trace_id)})
+                          判断详情 · #{formatReadableID(trace.trace_id)}
                         </Text>
-                        <Pressable
-                          disabled={detailLoading}
-                          onPress={() => onRequestIntentTraceDetail(trace.trace_id)}
-                          style={({ pressed }) =>
-                            buttonFeedback(
-                              [styles.modelAction, detailLoading && styles.disabledButton],
-                              pressed,
-                            )
-                          }
-                        >
-                          <Text style={styles.modelActionText}>
-                            {detailLoading ? "请求中..." : "刷新详情"}
-                          </Text>
-                        </Pressable>
+                        <View style={styles.rowCompact}>
+                          {detail.request_body || detail.response_body ? (
+                            <Pressable
+                              onPress={() => setRawPayloadTrace(detail)}
+                              style={({ pressed }) => buttonFeedback(styles.modelAction, pressed)}
+                            >
+                              <Text style={styles.modelActionText}>查看原始 JSON</Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            disabled={detailLoading}
+                            onPress={() => onRequestIntentTraceDetail(trace.trace_id)}
+                            style={({ pressed }) =>
+                              buttonFeedback(
+                                [styles.modelAction, detailLoading && styles.disabledButton],
+                                pressed,
+                              )
+                            }
+                          >
+                            <Text style={styles.modelActionText}>
+                              {detailLoading ? "请求中..." : "刷新详情"}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </View>
 
                       {detailLoading ? (
@@ -2646,10 +2685,10 @@ export function SettingsPanel({
                       ) : null}
 
                       <View style={styles.hashGrid}>
-                        <HashPill label="Trace ID" value={detail.trace_id} />
-                        <HashPill label="Session ID" value={detail.session_id || "无"} />
-                        <HashPill label="Request ID" value={detail.request_id || "无"} />
-                        <HashPill label="Base URL" value={detail.base_url} />
+                        <HashPill copyable kind="id" label="Trace ID" value={detail.trace_id} />
+                        <HashPill copyable kind="id" label="Session ID" value={detail.session_id || "无"} />
+                        <HashPill copyable kind="id" label="Request ID" value={detail.request_id || "无"} />
+                        <HashPill copyable fullWidth kind="url" label="Base URL" value={detail.base_url} />
                       </View>
 
                       <View style={styles.triggerRow}>
@@ -2676,9 +2715,28 @@ export function SettingsPanel({
                           <Text style={styles.compactBadge}>本轮输入</Text>
                         </View>
                         {requestView.input ? (
-                          <ScrollView nestedScrollEnabled style={styles.contextSummaryScroll}>
-                            <Text selectable style={styles.contextSummaryText}>{requestView.input}</Text>
-                          </ScrollView>
+                          <View style={styles.sectionStack}>
+                            <Text selectable style={styles.contextSummaryText}>
+                              {requestView.input.length > 320 && !expandedTraceInputs[trace.trace_id]
+                                ? `${requestView.input.slice(0, 320)}…`
+                                : requestView.input}
+                            </Text>
+                            {requestView.input.length > 320 ? (
+                              <Pressable
+                                onPress={() =>
+                                  setExpandedTraceInputs((current) => ({
+                                    ...current,
+                                    [trace.trace_id]: !current[trace.trace_id],
+                                  }))
+                                }
+                                style={({ pressed }) => buttonFeedback(styles.traceExpandInputBtn, pressed)}
+                              >
+                                <Text style={styles.checkpointToggle}>
+                                  {expandedTraceInputs[trace.trace_id] ? "收起全文" : "展开全文"}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
                         ) : (
                           <Text style={styles.contextSummaryEmpty}>
                             {detailLoading ? "正在读取用户请求…" : hasFullDetail ? "没有可显示的用户请求。" : "等待详情返回…"}
@@ -2744,6 +2802,16 @@ export function SettingsPanel({
       </View>
         </>
       ) : null}
+
+      <JevRawPayloadModal
+        buttonFeedback={buttonFeedback}
+        onClose={() => setRawPayloadTrace(null)}
+        requestBody={rawPayloadTrace?.request_body}
+        responseBody={rawPayloadTrace?.response_body}
+        traceID={rawPayloadTrace?.trace_id || ""}
+        truncated={rawPayloadTrace?.response_truncated}
+        visible={Boolean(rawPayloadTrace)}
+      />
     </View>
   );
 
@@ -3013,15 +3081,84 @@ function CheckpointSection({ title, lines }: { title: string; lines?: string[] }
   );
 }
 
-function HashPill({ label, value }: { label: string; value?: string }) {
+function HashPill({
+  copyable = false,
+  fullWidth = false,
+  kind = "hash",
+  label,
+  value,
+}: {
+  copyable?: boolean;
+  fullWidth?: boolean;
+  kind?: "hash" | "id" | "url";
+  label: string;
+  value?: string;
+}) {
   const styles = useThemedStyles(createStyles);
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!value) {
     return null;
   }
+
+  const trimmed = value.trim();
+  const formatted = kind === "url" ? formatReadableBaseURL(trimmed) : formatReadableID(trimmed);
+  const canExpand = trimmed !== formatted && trimmed !== "无" && trimmed !== "-";
+  const canCopy = copyable && Boolean(trimmed) && trimmed !== "无" && trimmed !== "-";
+
+  const handleCopy = async () => {
+    if (!canCopy) {
+      return;
+    }
+    const ok = await copyToClipboard(trimmed);
+    if (!ok) {
+      return;
+    }
+    setCopied(true);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+    }, 1500);
+  };
+
   return (
-    <View style={styles.hashPill}>
-      <Text style={styles.hashLabel}>{label}</Text>
-      <Text numberOfLines={1} style={styles.hashValue}>{shortHash(value)}</Text>
+    <View style={[styles.hashPill, fullWidth && styles.hashPillFull]}>
+      <Pressable
+        disabled={!canExpand}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={styles.hashContent}
+      >
+        <Text style={styles.hashLabel}>{label}</Text>
+        <Text
+          numberOfLines={expanded ? undefined : 1}
+          selectable={expanded}
+          style={[styles.hashValue, kind === "url" && styles.hashValueMono]}
+        >
+          {expanded ? trimmed : formatted}
+        </Text>
+      </Pressable>
+      {canCopy ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={() => void handleCopy()}
+          style={styles.hashCopyBtn}
+        >
+          <Text style={styles.hashCopyText}>{copied ? "已复制" : "复制"}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -3852,11 +3989,23 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     gap: 8,
     minHeight: 36,
     minWidth: 146,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  hashPillFull: {
+    flexBasis: "100%",
+    width: "100%",
+  },
+  hashContent: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    minWidth: 0,
   },
   hashLabel: {
     color: palette.ink2,
+    flexShrink: 0,
     fontSize: font.caption,
     fontWeight: weight.semibold,
     textTransform: "uppercase",
@@ -3867,6 +4016,24 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     fontSize: font.label,
     fontWeight: weight.semibold,
     minWidth: 0,
+  },
+  hashValueMono: {
+    fontFamily: "monospace",
+    fontSize: font.caption,
+  },
+  hashCopyBtn: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  hashCopyText: {
+    color: palette.cyan,
+    fontSize: font.micro,
+    fontWeight: weight.semibold,
   },
   contextNote: {
     backgroundColor: palette.surface1,
@@ -4522,16 +4689,158 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderColor: palette.hairline,
     borderRadius: radius.md,
     borderWidth: 1,
-    gap: 8,
+    gap: 6,
     padding: 10,
   },
   intentTraceCardActive: {
     borderLeftColor: palette.brandDeep,
-    borderLeftWidth: 6,
+    borderLeftWidth: 4,
     ...shadow.float,
   },
   intentTraceHeaderBtn: {
+    gap: 6,
+  },
+  intentTraceSummaryRow: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
+    justifyContent: "space-between",
+  },
+  intentTraceConclusion: {
+    color: palette.ink1,
+    flexShrink: 1,
+    fontSize: font.body,
+    fontWeight: weight.semibold,
+  },
+  intentTraceConfidence: {
+    color: palette.ink2,
+    flexShrink: 0,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.medium,
+  },
+  intentTraceErrorText: {
+    color: palette.err,
+    fontSize: font.caption,
+    lineHeight: 17,
+  },
+  autoPlanHeroCard: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairline,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 10,
+    padding: 12,
+    ...shadow.float,
+  },
+  autoPlanHeroTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  autoPlanHeroTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+  autoPlanHeroAction: {
+    flexShrink: 0,
+  },
+  autoPlanOverviewGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  autoPlanOverviewChip: {
+    alignItems: "center",
+    backgroundColor: palette.well,
+    borderColor: palette.hairline,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  autoPlanOverviewLabel: {
+    color: palette.ink3,
+    fontSize: font.caption,
+    fontWeight: weight.medium,
+  },
+  autoPlanOverviewValue: {
+    color: palette.ink1,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.semibold,
+  },
+  intentKeyHeaderActions: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 0,
+    gap: 8,
+  },
+  intentKeyClearBtn: {
+    backgroundColor: palette.surface2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  intentKeyClearBtnText: {
+    color: palette.ink1,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  traceFilterMatchedRow: {
+    alignItems: "center",
+    backgroundColor: palette.brandWash,
+    borderColor: palette.brandDeep,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  traceFilterMatchedText: {
+    color: palette.ink1,
+    flex: 1,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+    minWidth: 0,
+  },
+  traceFilterClearBtn: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  traceFilterClearText: {
+    color: palette.ink2,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  traceSessionInput: {
+    fontFamily: "monospace",
+    fontSize: font.label,
+  },
+  traceSessionChipRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    paddingVertical: 2,
+  },
+  traceSessionChip: {
+    flexShrink: 0,
+  },
+  traceExpandInputBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 2,
   },
   intentTraceTopRow: {
     alignItems: "center",
@@ -4615,13 +4924,13 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     justifyContent: "space-between",
   },
   intentTraceDetailBox: {
-    backgroundColor: palette.surface1,
-    borderColor: palette.hairline,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    backgroundColor: palette.surface2,
+    borderTopColor: palette.hairline,
+    borderTopWidth: 1,
+    borderRadius: radius.sm,
     gap: 10,
-    padding: 12,
-    marginTop: 4,
+    marginTop: 2,
+    padding: 10,
   },
   intentCodeText: {
     color: palette.ink1,
