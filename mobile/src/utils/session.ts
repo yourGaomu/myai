@@ -65,6 +65,45 @@ export function modelDisplayName(model: ModelSummary) {
   return model.name || model.model_name || model.id;
 }
 
+export function modelHostLabel(baseURL?: string) {
+  const raw = baseURL?.trim();
+  if (!raw) return "";
+  try {
+    return new URL(raw).host || "";
+  } catch {
+    return raw.replace(/^[a-z]+:\/\//i, "").split("/")[0] || "";
+  }
+}
+
+export function duplicateModelDisplayNames(models: readonly ModelSummary[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const model of models) {
+    const label = modelDisplayName(model);
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  const duplicates = new Set<string>();
+  for (const [label, count] of counts) {
+    if (count > 1) duplicates.add(label);
+  }
+  return duplicates;
+}
+
+export function modelDisambiguator(model: ModelSummary, duplicated: boolean) {
+  const host = modelHostLabel(model.base_url);
+  if (duplicated) {
+    const extra = host || (model.provider && model.provider !== "custom" ? model.provider : "");
+    return [`配置 ID: ${model.id}`, extra].filter(Boolean).join(" · ");
+  }
+  if (host) return host;
+  if (model.id !== modelDisplayName(model)) return `配置 ID: ${model.id}`;
+  return "";
+}
+
+export function modelCompactUniqueLabel(model: ModelSummary, duplicatedNames: ReadonlySet<string>) {
+  const label = modelDisplayName(model);
+  return duplicatedNames.has(label) ? `${label} (ID: ${model.id})` : label;
+}
+
 export function normalizePermission(mode?: string): "readonly" | "ask" | "read_write" | "execute" | "full" {
   if (mode === "readonly" || mode === "read_write" || mode === "execute" || mode === "full") {
     return mode;

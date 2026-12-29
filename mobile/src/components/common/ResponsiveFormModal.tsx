@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   Animated,
   Easing,
@@ -25,7 +25,9 @@ type Props = {
   buttonFeedback: ButtonFeedback;
   children: ReactNode;
   footer: ReactNode;
+  footerBanner?: ReactNode;
   onClose: () => void;
+  scrollRef?: RefObject<ScrollView | null>;
   title: string;
   visible: boolean;
 };
@@ -35,7 +37,9 @@ export function ResponsiveFormModal({
   buttonFeedback,
   children,
   footer,
+  footerBanner,
   onClose,
+  scrollRef,
   title,
   visible,
 }: Props) {
@@ -47,11 +51,11 @@ export function ResponsiveFormModal({
   const compact = width < 700;
   const availableHeight = Math.max(360, height - Math.max(insets.top, 12) - (compact ? 0 : 48));
 
-  const snapshotRef = useRef({ children, footer, title });
+  const snapshotRef = useRef({ children, footer, footerBanner, title });
   if (visible) {
-    snapshotRef.current = { children, footer, title };
+    snapshotRef.current = { children, footer, footerBanner, title };
   }
-  const shown = visible ? { children, footer, title } : snapshotRef.current;
+  const shown = visible ? { children, footer, footerBanner, title } : snapshotRef.current;
 
   const [mounted, setMounted] = useState(visible);
   const mountedRef = useRef(visible);
@@ -153,11 +157,13 @@ export function ResponsiveFormModal({
             <ScrollView
               contentContainerStyle={styles.body}
               keyboardShouldPersistTaps="handled"
+              ref={scrollRef}
               showsVerticalScrollIndicator
               style={styles.scroll}
             >
               {shown.children}
             </ScrollView>
+            {shown.footerBanner ? <View style={styles.footerBanner}>{shown.footerBanner}</View> : null}
             <View style={styles.footer}>{shown.footer}</View>
           </Animated.View>
         </View>
@@ -207,6 +213,13 @@ const makeStyles = ({ palette }: AppTheme) =>
       paddingBottom: 16,
       paddingHorizontal: 16,
       paddingTop: 4,
+    },
+    footerBanner: {
+      backgroundColor: palette.surface2,
+      borderTopColor: palette.hairline,
+      borderTopWidth: 1,
+      paddingHorizontal: 16,
+      paddingTop: 10,
     },
     footer: {
       backgroundColor: palette.surface2,

@@ -1017,6 +1017,7 @@ export function SettingsPanel({
       </View>
 
       <ModelRouteGroupsSection
+        buttonFeedback={buttonFeedback}
         connected={connected}
         groups={routeGroups}
         models={concreteModels}
@@ -3831,8 +3832,8 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     paddingVertical: 2,
   },
   modelChip: {
-    backgroundColor: palette.well,
-    borderColor: palette.transparent,
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairline,
     borderRadius: radius.md - 2,
     borderWidth: 1,
     flexGrow: 1,
@@ -3848,13 +3849,17 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderTopWidth: 1,
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 5,
+    gap: 6,
     marginTop: 8,
     paddingTop: 8,
   },
   modelAction: {
     backgroundColor: palette.well,
-    borderRadius: radius.xs + 2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 32,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
@@ -3865,11 +3870,13 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
   },
   modelActionDanger: {
     backgroundColor: palette.errWash,
-    borderColor: palette.hairline,
-    borderRadius: radius.xs,
+    borderColor: palette.errBorder,
+    borderRadius: radius.sm,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
+    justifyContent: "center",
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   modelActionText: {
     color: palette.ink1,

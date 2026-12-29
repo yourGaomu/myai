@@ -194,7 +194,10 @@ const stubs = {
   "../common/CharacterAvatar": { CharacterAvatar: "CharacterAvatar" },
   "../common/MotionEffects": { PulseDot: "PulseDot", useReduceMotion: () => true },
   "./MotionEffects": { PulseDot: "PulseDot", useReduceMotion: () => true },
-  "../common/ResponsiveFormModal": { ResponsiveFormModal: "ResponsiveFormModal" },
+  "../common/ResponsiveFormModal": {
+    ResponsiveFormModal: ({ children, footer, footerBanner, visible }) =>
+      visible ? jsx("ResponsiveFormModal", { footer, footerBanner }, [children, footerBanner, footer]) : null,
+  },
   "./ScreenHeader": { HeaderIconButton: "HeaderIconButton" },
   "../../screens/MobileScreenShell": mockScrollShell,
   "../../utils/motionRegistry": {
