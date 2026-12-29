@@ -90,7 +90,7 @@ export function FilesPanel(props: Props) {
         <TextInput
           onChangeText={setQuery}
           placeholder={tab === "workspace" ? "过滤当前目录文件名…" : "过滤会话资源名称…"}
-          placeholderTextColor={palette.ink4}
+          placeholderTextColor={palette.ink3}
           style={styles.searchInput}
           value={query}
         />
@@ -281,12 +281,12 @@ const makeStyles = ({ palette }: AppTheme) =>
       borderWidth: 1,
       flexDirection: "row",
       gap: 8,
-      height: 38,
+      minHeight: 38,
       marginBottom: 8,
       marginTop: 10,
       paddingHorizontal: 11,
     },
-    searchInput: { color: palette.ink1, flex: 1, fontSize: font.label, padding: 0 },
+    searchInput: { color: palette.ink1, flex: 1, fontSize: font.label, includeFontPadding: false, padding: 0, textAlignVertical: "center" },
     copiedTip: {
       color: palette.ok,
       fontSize: font.caption,

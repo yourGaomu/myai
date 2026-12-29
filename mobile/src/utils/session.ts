@@ -155,3 +155,23 @@ export function groupSessionsByDate(sessions: SessionSummary[], now = new Date()
     });
   return groups.filter((group) => group.sessions.length > 0);
 }
+
+export function imageModelSummaryValue({
+  connected,
+  count,
+  loaded,
+  loading,
+}: {
+  connected: boolean;
+  count: number;
+  loaded: boolean;
+  loading: boolean;
+}): string {
+  if (count > 0) {
+    return `${count} 个`;
+  }
+  if (loading || (connected && !loaded)) {
+    return "读取中…";
+  }
+  return "未配置";
+}

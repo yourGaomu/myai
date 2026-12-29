@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { ButtonContent } from "../common/ButtonContent";
@@ -230,7 +230,7 @@ export function ImageModelSettingsSection(props: Props) {
           </View>
         )}
       >
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.formStack}>
+        <View style={styles.formStack}>
           <Text style={styles.meta}>选择服务协议，再填写 Agent 访问图片服务所需的信息。</Text>
           <View style={styles.protocolGrid}>
             {protocols.map((item) => (
@@ -257,7 +257,7 @@ export function ImageModelSettingsSection(props: Props) {
           {formError ? <Text style={styles.error}>{formError}</Text> : null}
           {message ? <Text accessibilityLiveRegion="polite" style={messageError ? styles.error : styles.success}>{message}</Text> : null}
           {testResult ? <Text style={testResult.ok ? styles.success : styles.error}>{testResult.ok ? "测试通过" : "测试未通过"} · {testResult.latency_ms} ms{testResult.mime_type ? ` · ${testResult.mime_type}` : ""}</Text> : null}
-        </ScrollView>
+        </View>
       </ResponsiveFormModal>
       <ConfirmModal
         danger

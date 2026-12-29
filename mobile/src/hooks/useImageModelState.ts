@@ -11,6 +11,7 @@ import type {
 export function useImageModelState() {
   const [models, setModels] = useState<ImageModelSummary[]>([]);
   const [defaultModelID, setDefaultModelID] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("");
   const [messageError, setMessageError] = useState(false);
   const [testResult, setTestResult] = useState<ImageModelConfigTestResultPayload | null>(null);
@@ -18,6 +19,7 @@ export function useImageModelState() {
   const applyList = useCallback((payload?: ImageModelListResultPayload) => {
     setModels(payload?.models || []);
     setDefaultModelID(payload?.default_model_id || "");
+    setLoaded(true);
     setMessage("");
     setMessageError(false);
     setTestResult(null);
@@ -25,6 +27,7 @@ export function useImageModelState() {
   const applyAdd = useCallback((payload?: ImageModelConfigAddResultPayload) => {
     if (payload?.models) setModels(payload.models);
     if (payload?.default_model_id !== undefined) setDefaultModelID(payload.default_model_id);
+    setLoaded(true);
     setMessage("图片模型已添加。");
     setMessageError(false);
     setTestResult(null);
@@ -38,6 +41,7 @@ export function useImageModelState() {
   const applyMutation = useCallback((payload?: ImageModelConfigMutationResultPayload) => {
     if (payload?.models) setModels(payload.models);
     if (payload?.default_model_id !== undefined) setDefaultModelID(payload.default_model_id);
+    setLoaded(true);
     setMessage(payload?.message || "图片模型配置已更新。");
     setMessageError(false);
     setTestResult(null);
@@ -55,8 +59,9 @@ export function useImageModelState() {
   const clear = useCallback(() => {
     setModels([]);
     setDefaultModelID("");
+    setLoaded(false);
     clearMessage();
   }, [clearMessage]);
 
-  return { applyAdd, applyError, applyList, applyMutation, applyTest, clear, clearMessage, defaultModelID, message, messageError, models, testResult };
+  return { applyAdd, applyError, applyList, applyMutation, applyTest, clear, clearMessage, defaultModelID, loaded, message, messageError, models, testResult };
 }

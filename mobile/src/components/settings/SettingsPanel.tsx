@@ -62,7 +62,7 @@ import type { ModelConfigDraft } from "../../hooks/useSessionModelActions";
 import { shortID } from "../../utils/ids";
 import type { ModelDeleteFeedback } from "../../utils/modelDelete";
 import { websocketURL } from "../../utils/relay";
-import { modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
+import { imageModelSummaryValue, modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
 import { formatTokenCount } from "../../utils/tokenUsage";
 import {
   buildAutoPlanOverviewItems,
@@ -281,6 +281,7 @@ type Props = {
   onSetImageModelEnabled: (id: string, enabled: boolean) => boolean;
   onSetDefaultImageModel: (id: string) => boolean;
   onClearImageModelMessage: () => void;
+  imageModelLoaded?: boolean;
   imageModelLoading: boolean;
   normalizedRelayURL: string;
   connectionStatus: string;
@@ -457,6 +458,7 @@ export function SettingsPanel({
   onSetImageModelEnabled,
   onSetDefaultImageModel,
   onClearImageModelMessage,
+  imageModelLoaded = true,
   imageModelLoading,
   normalizedRelayURL,
   connectionStatus,
@@ -580,6 +582,7 @@ export function SettingsPanel({
   const requestGenerationPreferencesRef = useRef(onRequestGenerationPreferences);
   const requestIntentConfigRef = useRef(onRequestIntentConfig);
   const requestIntentTracesRef = useRef(onRequestIntentTraces);
+  const refreshImageModelsRef = useRef(onRefreshImageModels);
 
   const effectiveTraceSessionID =
     traceFilterMode === "current"
@@ -607,6 +610,16 @@ export function SettingsPanel({
   useEffect(() => {
     requestIntentTracesRef.current = onRequestIntentTraces;
   }, [onRequestIntentTraces]);
+
+  useEffect(() => {
+    refreshImageModelsRef.current = onRefreshImageModels;
+  }, [onRefreshImageModels]);
+
+  useEffect(() => {
+    if (!activeSection && connected && !imageModelLoaded && !imageModelLoading) {
+      refreshImageModelsRef.current();
+    }
+  }, [activeSection, connected, imageModelLoaded, imageModelLoading]);
 
   useEffect(() => {
     if (!intentConfig) {
@@ -1445,7 +1458,7 @@ export function SettingsPanel({
                   accessibilityRole="button"
                   disabled={pendingActions.sessions}
                   onPress={() => onLoadSession(session.id)}
-                  style={({ pressed }) => buttonFeedback([styles.sessionStreamLeft, pendingActions.sessions && styles.disabledButton], pressed)}
+                  style={({ pressed }) => buttonFeedback([styles.sessionStreamTopRow, pendingActions.sessions && styles.disabledButton], pressed)}
                 >
                   <View style={[styles.sessionAvatarBox, selected && styles.sessionAvatarBoxActive]}>
                     <Feather
@@ -1456,7 +1469,7 @@ export function SettingsPanel({
                     {unreadSessionIDs?.[session.id] ? <View style={styles.unreadDot} /> : null}
                   </View>
                   <View style={styles.sessionInfoBox}>
-                    <Text numberOfLines={1} style={styles.sessionStreamTitle}>
+                    <Text numberOfLines={2} style={styles.sessionStreamTitle}>
                       {session.title || "新对话"}
                     </Text>
                     <Text numberOfLines={1} style={styles.sessionStreamMeta}>
@@ -1465,7 +1478,7 @@ export function SettingsPanel({
                   </View>
                 </Pressable>
 
-                <View style={styles.sessionStreamRight}>
+                <View style={styles.sessionStreamFooterRow}>
                   <Text style={styles.sessionTimeText}>
                     {formatRelativeTime(session.updated_at)}
                   </Text>
@@ -2899,7 +2912,17 @@ export function SettingsPanel({
       label: "模型与生成",
       rows: [
         { icon: "cpu" as const, key: "model" as const, label: "聊天模型", value: activeModel ? modelDisplayName(activeModel) : activeSession?.model || "" },
-        { icon: "image" as const, key: "imageModel" as const, label: "生图模型", value: imageModels.length ? `${imageModels.length} 个` : "未配置" },
+        {
+          icon: "image" as const,
+          key: "imageModel" as const,
+          label: "生图模型",
+          value: imageModelSummaryValue({
+            connected,
+            count: imageModels.length,
+            loaded: imageModelLoaded,
+            loading: imageModelLoading,
+          }),
+        },
         { icon: "sliders" as const, key: "generation" as const, label: "生成参数与回复风格" },
       ],
     },
@@ -4430,16 +4453,22 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 4,
+    gap: 6,
   },
   sessionRenameButton: {
+    alignItems: "center",
+    backgroundColor: palette.surface2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
     justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 8,
+    minHeight: 30,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   sessionRenameText: {
     color: palette.brandLight,
-    fontSize: font.label,
+    fontSize: font.caption,
     fontWeight: weight.semibold,
   },
   sessionStreamList: {
@@ -4447,13 +4476,12 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     marginTop: 4,
   },
   sessionStreamCard: {
-    alignItems: "center",
     backgroundColor: palette.surface1,
     borderColor: palette.hairline,
     borderRadius: radius.md,
     borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
+    flexDirection: "column",
+    gap: 8,
     padding: 10,
     ...shadow.float,
   },
@@ -4462,9 +4490,8 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderLeftColor: palette.brandDeep,
     borderLeftWidth: 5,
   },
-  sessionStreamLeft: {
+  sessionStreamTopRow: {
     alignItems: "center",
-    flex: 1,
     flexDirection: "row",
     gap: 10,
     minWidth: 0,
@@ -4473,6 +4500,7 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     alignItems: "center",
     backgroundColor: palette.well,
     borderRadius: radius.sm,
+    flexShrink: 0,
     height: 34,
     justifyContent: "center",
     width: 34,
@@ -4502,6 +4530,7 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     color: palette.ink1,
     fontSize: font.body,
     fontWeight: weight.semibold,
+    lineHeight: 20,
   },
   sessionStreamMeta: {
     color: palette.ink2,
@@ -4509,24 +4538,31 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     fontWeight: weight.regular,
     marginTop: 2,
   },
-  sessionStreamRight: {
-    alignItems: "flex-end",
-    flexShrink: 0,
-    gap: 4,
-    marginLeft: 8,
+  sessionStreamFooterRow: {
+    alignItems: "center",
+    borderTopColor: palette.hairline,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingTop: 6,
   },
   sessionTimeText: {
     color: palette.ink2,
     fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
     fontWeight: weight.regular,
   },
   streamDeleteBtn: {
+    alignItems: "center",
     backgroundColor: palette.errWash,
-    borderColor: palette.hairline,
+    borderColor: palette.errBorder,
     borderRadius: radius.xs,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    justifyContent: "center",
+    minHeight: 30,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   streamDeleteBtnText: {
     color: palette.ink1,

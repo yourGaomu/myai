@@ -1126,6 +1126,7 @@ function PairedWorkspace({
       if (id && id !== selected && chat.pendingRequestID) requestAgentRuns(id);
     }
     requestIntentConfig();
+    imageModelActions.refresh();
     requestCatalog();
     requestProfiles();
     requestAIMemories();
@@ -1136,7 +1137,7 @@ function PairedWorkspace({
     if (inspectedTaskID) {
       refreshInspection();
     }
-  }, [getSessionChats, inspectedTaskID, refreshInspection, refreshRemoteState, requestAIMemories, requestAIMemoryCandidates, requestAIMemoryDreamRuns, requestAIMemoryExtractionJobs, requestAgentRuns, requestCatalog, requestIntentConfig, requestProfiles, requestSessionHistory, requestSubagentDefinitions, sessionIDRef]);
+  }, [getSessionChats, imageModelActions.refresh, inspectedTaskID, refreshInspection, refreshRemoteState, requestAIMemories, requestAIMemoryCandidates, requestAIMemoryDreamRuns, requestAIMemoryExtractionJobs, requestAgentRuns, requestCatalog, requestIntentConfig, requestProfiles, requestSessionHistory, requestSubagentDefinitions, sessionIDRef]);
 
   const handleConnected = useCallback(() => {
     syncPreviewConnection();
@@ -1814,6 +1815,7 @@ function PairedWorkspace({
           imageModelMessage: imageModelState.message,
           imageModelMessageError: imageModelState.messageError,
           imageModelTestResult: imageModelState.testResult,
+          imageModelLoaded: imageModelState.loaded,
           imageModelLoading: Boolean(pendingActions.imageModels),
           onRefreshImageModels: imageModelActions.refresh,
           onAddImageModel: imageModelActions.add,

@@ -71,6 +71,7 @@ export function MobileMainContent({
           imageModelMessage={settings.imageModelMessage}
           imageModelMessageError={settings.imageModelMessageError}
           imageModelTestResult={settings.imageModelTestResult}
+          imageModelLoaded={settings.imageModelLoaded}
           imageModelLoading={settings.imageModelLoading}
           onRefreshImageModels={settings.onRefreshImageModels}
           onAddImageModel={settings.onAddImageModel}

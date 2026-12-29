@@ -97,7 +97,7 @@ export function PairingScreen(props: Props) {
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.root}>
       <View pointerEvents="none" style={styles.auroraOrb} />
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: props.bottomInset + 16, paddingTop: props.topInset + 24 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: 16, paddingTop: props.topInset + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
         <CharacterHalo ringSize={172}>
@@ -206,6 +206,7 @@ export function PairingScreen(props: Props) {
           </View>
         )}
       </ScrollView>
+      {props.bottomInset > 0 ? <View style={[styles.bottomSafeSpacer, { height: props.bottomInset }]} /> : null}
     </KeyboardAvoidingView>
   );
 }
@@ -312,4 +313,5 @@ const makeStyles = ({ palette }: AppTheme) =>
     },
     relayInput: { color: palette.ink1, flex: 1, fontSize: font.label, padding: 0 },
     link: { color: palette.brandLight, fontSize: font.caption, fontWeight: weight.semibold },
+    bottomSafeSpacer: { backgroundColor: palette.canvas, width: "100%" },
   });

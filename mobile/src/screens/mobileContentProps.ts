@@ -104,6 +104,7 @@ export type SettingsContentProps = {
   imageModelMessage: string;
   imageModelMessageError: boolean;
   imageModelTestResult: { ok: boolean; message: string; latency_ms: number; mime_type?: string } | null;
+  imageModelLoaded?: boolean;
   imageModelLoading: boolean;
   onRefreshImageModels: () => boolean;
   onAddImageModel: (payload: ImageModelConfigAddPayload) => boolean;

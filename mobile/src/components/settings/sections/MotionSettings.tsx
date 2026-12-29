@@ -98,18 +98,24 @@ export function MotionSettings() {
         </View>
 
         <View style={styles.stageTabs}>
-          {previewStageButtons.map((item) => {
-            const active = previewSlot === item.slot;
-            return (
-              <Pressable
-                key={item.slot}
-                onPress={() => setPreviewSlot(item.slot)}
-                style={({ pressed }) => [styles.stageTab, active && styles.stageTabActive, pressed && styles.pressed]}
-              >
-                <Text style={[styles.stageTabText, active && styles.stageTabTextActive]}>{item.label}</Text>
-              </Pressable>
-            );
-          })}
+          {[previewStageButtons.slice(0, 3), previewStageButtons.slice(3, 6)].map((row, rowIndex) => (
+            <View key={`stage-row-${rowIndex}`} style={styles.stageTabRow}>
+              {row.map((item) => {
+                const active = previewSlot === item.slot;
+                return (
+                  <Pressable
+                    key={item.slot}
+                    onPress={() => setPreviewSlot(item.slot)}
+                    style={({ pressed }) => [styles.stageTab, active && styles.stageTabActive, pressed && styles.pressed]}
+                  >
+                    <Text numberOfLines={1} style={[styles.stageTabText, active && styles.stageTabTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
         </View>
       </View>
 
@@ -400,17 +406,23 @@ const makeStyles = ({ palette }: ReturnType<typeof useAppTheme>) =>
       fontWeight: weight.semibold,
     },
     stageTabs: {
+      gap: 6,
+    },
+    stageTabRow: {
       flexDirection: "row",
-      flexWrap: "wrap",
       gap: 6,
     },
     stageTab: {
+      alignItems: "center",
       backgroundColor: palette.surface2,
       borderColor: palette.hairline,
       borderRadius: radius.pill,
       borderWidth: 1,
-      paddingHorizontal: 11,
-      paddingVertical: 5,
+      flex: 1,
+      justifyContent: "center",
+      minWidth: 0,
+      paddingHorizontal: 6,
+      paddingVertical: 7,
     },
     stageTabActive: {
       backgroundColor: palette.brandWashStrong,
