@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { androidBottomInsetFallback } from "../../constants/app";
 import { radius } from "../../constants/theme";
 import { useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
 import { useReduceMotion } from "./MotionEffects";
+import { OverlayModal } from "./OverlayPortal";
 
 type Props = {
   accessibilityLabel: string;
@@ -71,30 +73,33 @@ export function BottomSheet({ accessibilityLabel, children, onDismiss, visible }
     return null;
   }
 
-  const bottomPad = Math.max(insets.bottom, Platform.OS === "android" ? 16 : 12) + 10;
+  const navSafeBottom = Math.max(insets.bottom, Platform.OS === "android" ? androidBottomInsetFallback : 12);
 
   return (
-    <Modal
-      animationType="none"
-      navigationBarTranslucent
-      onRequestClose={onDismiss}
-      statusBarTranslucent
-      transparent
-      visible
-    >
-      <View style={styles.root}>
+    <OverlayModal onRequestClose={onDismiss} visible={mounted}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "web" ? undefined : "padding"}
+        style={styles.root}
+      >
         <Animated.View style={[styles.scrim, { opacity: fade }]}>
           <Pressable accessibilityLabel="收起" onPress={onDismiss} style={StyleSheet.absoluteFill} />
         </Animated.View>
         <Animated.View
           accessibilityLabel={accessibilityLabel}
           accessibilityViewIsModal
-          style={[styles.sheet, { maxHeight: height * 0.86, transform: [{ translateY: offset }] }]}
+          style={[
+            styles.sheet,
+            {
+              maxHeight: height * 0.86,
+              paddingBottom: navSafeBottom,
+              transform: [{ translateY: offset }],
+            },
+          ]}
         >
           <View style={styles.grabber} />
           <ScrollView
             bounces={false}
-            contentContainerStyle={{ paddingBottom: bottomPad }}
+            contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.scroll}
@@ -102,8 +107,8 @@ export function BottomSheet({ accessibilityLabel, children, onDismiss, visible }
             {children}
           </ScrollView>
         </Animated.View>
-      </View>
-    </Modal>
+      </KeyboardAvoidingView>
+    </OverlayModal>
   );
 }
 
@@ -137,5 +142,8 @@ const makeStyles = ({ palette, shadow }: AppTheme) =>
     },
     scroll: {
       paddingHorizontal: 18,
+    },
+    scrollContent: {
+      paddingBottom: 14,
     },
   });

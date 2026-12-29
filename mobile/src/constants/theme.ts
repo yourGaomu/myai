@@ -174,8 +174,8 @@ const darkBasePalette = {
 
   ink1: "#ECEEF1",
   ink2: "#A3A9B4",
-  ink3: "#868D99",
-  ink4: "#5E6573",
+  ink3: "#8E96A4",
+  ink4: "#7B8393",
 
   brandCode: "#23272E",
 

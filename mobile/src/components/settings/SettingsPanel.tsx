@@ -2817,25 +2817,20 @@ export function SettingsPanel({
                     }}
                     style={({ pressed }) => buttonFeedback(styles.intentTraceHeaderBtn, pressed)}
                   >
-                    <View style={styles.skillHeader}>
-                      <View style={styles.rowCompact}>
+                    <View style={styles.intentTraceTopRow}>
+                      <View style={styles.intentTraceBadges}>
                         <View style={[styles.intentStatusBadge, traceStatusBadgeStyle(trace.status, styles)]}>
-                          <Text style={styles.intentStatusBadgeText}>
+                          <Text numberOfLines={1} style={styles.intentStatusBadgeText}>
                             {traceStatusLabel(trace.status)}
                           </Text>
                         </View>
                         <View style={styles.intentRouteBadge}>
-                          <Text style={styles.intentRouteBadgeText}>
-                            处理方式：{intentActionLabel(trace.route || trace.action)}
-                          </Text>
-                        </View>
-                        <View style={styles.intentHttpBadge}>
-                          <Text style={styles.intentHttpBadgeText}>
-                            HTTP {trace.http_status || "-"}
+                          <Text numberOfLines={1} style={styles.intentRouteBadgeText}>
+                            {intentActionLabel(trace.route || trace.action)}
                           </Text>
                         </View>
                       </View>
-                      <Text style={styles.sessionTimeText}>
+                      <Text style={styles.intentTraceTimeText}>
                         {formatTraceTime(trace.created_at)} · {trace.duration_ms ?? 0} ms
                       </Text>
                     </View>
@@ -2863,7 +2858,7 @@ export function SettingsPanel({
 
                     <View style={styles.intentTraceFooterRow}>
                       <Text numberOfLines={1} style={styles.skillPath}>
-                        记录 #{shortID(trace.trace_id)} · 模型： {trace.response_model || trace.requested_model || "-"}
+                        记录 #{shortID(trace.trace_id)} · 模型：{trace.response_model || trace.requested_model || "-"} · HTTP {trace.http_status || "-"}
                       </Text>
                       <View style={styles.rowCompact}>
                         <Text style={styles.checkpointToggle}>
@@ -4825,6 +4820,28 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
   },
   intentTraceHeaderBtn: {
     gap: 8,
+  },
+  intentTraceTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    justifyContent: "space-between",
+  },
+  intentTraceBadges: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 1,
+    flexWrap: "wrap",
+    gap: 6,
+    minWidth: 0,
+  },
+  intentTraceTimeText: {
+    color: palette.ink2,
+    flexShrink: 0,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.regular,
   },
   intentStatusBadge: {
     borderColor: palette.hairline,

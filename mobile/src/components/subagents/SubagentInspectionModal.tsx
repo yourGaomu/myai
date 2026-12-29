@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -10,7 +9,9 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { androidBottomInsetFallback } from "../../constants/app";
 import type {
   AssetSummary,
   AgentRunSnapshot,
@@ -25,6 +26,7 @@ import { formatDateTime } from "../../utils/format";
 import { AssistantReply } from "../chat/AssistantReply";
 import { MarkdownText } from "../chat/MarkdownText";
 import { SharedAssetCard } from "../chat/SharedAssetCard";
+import { OverlayModal } from "../common/OverlayPortal";
 import { radius, weight } from "../../constants/theme";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
 
@@ -85,6 +87,7 @@ export function SubagentInspectionModal({
 }: Props) {
   const { palette } = useAppTheme();
   const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>("process");
   const [thoughtExpanded, setThoughtExpanded] = useState(true);
   const childSessionID = task?.child_session_id || "";
@@ -194,15 +197,12 @@ export function SubagentInspectionModal({
   const statusLabel = formatStatusLabel(task.status);
   const statusBadgeStyle = getStatusBadgeStyle(task.status, styles);
 
+  const navSafeBottom = Math.max(insets.bottom, Platform.OS === "android" ? androidBottomInsetFallback : 12);
+
   return (
-    <Modal
-      animationType="slide"
-      onRequestClose={onClose}
-      transparent
-      visible={visible}
-    >
-      <View style={styles.backdrop}>
-        <View style={styles.container}>
+    <OverlayModal onRequestClose={onClose} visible={visible}>
+      <View style={[styles.backdrop, { paddingTop: Math.max(insets.top, 12) }]}>
+        <View style={[styles.container, { paddingBottom: navSafeBottom }]}>
           {/* 3.0 顶部导航与操作栏 */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -628,7 +628,7 @@ export function SubagentInspectionModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </OverlayModal>
   );
 }
 

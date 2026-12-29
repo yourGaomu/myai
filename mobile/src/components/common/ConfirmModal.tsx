@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { radius, weight } from "../../constants/theme";
 import { useAppTheme, useThemedStyles } from "../../theme/ThemeProvider";
 import { useReduceMotion } from "./MotionEffects";
+import { OverlayModal } from "./OverlayPortal";
 
 export type ConfirmModalProps = {
   cancelLabel?: string;
@@ -116,7 +117,7 @@ export function ConfirmModal({
   const actionsDisabled = pending || !visible;
 
   return (
-    <Modal animationType="none" onRequestClose={actionsDisabled ? undefined : onCancel} statusBarTranslucent transparent visible>
+    <OverlayModal onRequestClose={actionsDisabled ? undefined : onCancel} visible={mounted}>
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: fade }]}>
           <Pressable disabled={actionsDisabled} onPress={onCancel} style={StyleSheet.absoluteFill} />
@@ -183,7 +184,7 @@ export function ConfirmModal({
           </View>
         </Animated.View>
       </View>
-    </Modal>
+    </OverlayModal>
   );
 }
 

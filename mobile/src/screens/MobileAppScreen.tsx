@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BackHandler, Platform, type ScrollView } from "react-native";
+import { BackHandler, Platform, View, type ScrollView } from "react-native";
 
 import { ActionBar } from "../components/layout/ActionBar";
 import { AppHeader, describeConnection } from "../components/layout/AppHeader";
@@ -7,6 +7,7 @@ import { HeaderIconButton, ScreenHeader } from "../components/layout/ScreenHeade
 import { ChatWallpaperLayer } from "../components/chat/ChatWallpaperLayer";
 import { KnowledgeCitationContext, KnowledgeCitationModal } from "../components/knowledge/KnowledgeCitation";
 import { ConfirmModal } from "../components/common/ConfirmModal";
+import { OverlayPortalHost, OverlayPortalProvider } from "../components/common/OverlayPortal";
 import { ResponsiveFormModal } from "../components/common/ResponsiveFormModal";
 import { PermissionSheet } from "../components/permissions/PermissionSheet";
 import { SessionRenameEditor } from "../components/session/SessionRenameEditor";
@@ -1438,6 +1439,7 @@ function PairedWorkspace({
         onOpenMenu={() => setDrawerVisible(true)}
         onOpenSession={openSessionSheet}
         planMode={planMode}
+        scrolled={chatScrolled}
         status={status}
         title={activeSession?.title?.trim() || "新对话"}
         topInset={topSafePadding}
@@ -1567,26 +1569,37 @@ function PairedWorkspace({
     );
   }
 
+  const screenScrollKey = viewMode === "settings"
+    ? `settings:${settingsSection ?? "home"}:${mcpDetailNavKey}`
+    : viewMode === "files"
+      ? `files:${filePreviewOpen ? "preview" : "list"}`
+      : viewMode;
+
   return (
-    <MobileScreenShell
-      backgroundLayer={
-        viewMode === "chat" ? (
-          <ChatWallpaperLayer active={!drawerVisible && !sessionSheetVisible} />
-        ) : undefined
-      }
-      bottomDock={dock}
-      bottomSafePadding={dock ? 0 : bottomSafePadding}
-      floatingHeader={viewMode === "chat"}
-      header={header}
-      scrollEnabled={viewMode !== "chat" && viewMode !== "changeDetail"}
-      scrollKey={mcpDetailNavKey}
-    >
-      <AssetPreviewConnectionContext value={previewConnection}>
+    <AssetPreviewConnectionContext value={previewConnection}>
       <IntentTraceDetailContext value={{
         details: intentTraceDetails, errors: intentTraceDetailErrors,
         loadingID: intentTraceDetailLoadingID, request: requestIntentTraceDetail,
       }}>
       <KnowledgeCitationContext value={readCitation}>
+      <OverlayPortalProvider>
+        <View style={{ flex: 1 }}>
+          <MobileScreenShell
+            backgroundLayer={
+              viewMode === "chat" ? (
+                <ChatWallpaperLayer active={!drawerVisible && !sessionSheetVisible} />
+              ) : undefined
+            }
+            bottomDock={dock}
+            bottomSafePadding={dock ? 0 : bottomSafePadding}
+            floatingHeader={false}
+            fullBleed={viewMode === "chat"}
+            header={header}
+            preserveScrollKeys={["settings:home:root"]}
+            resetPreservedTrigger={viewMode}
+            scrollEnabled={viewMode !== "chat" && viewMode !== "changeDetail"}
+            scrollKey={screenScrollKey}
+          >
       <MobileMainContent
         changes={{
           canOpenSelectedChangeFile,
@@ -1637,7 +1650,7 @@ function PairedWorkspace({
           runs: currentRuns,
           sessionID,
           subagentTasks,
-          topClearance: topSafePadding + 88,
+          topClearance: 12,
           workspaceChanges: changes,
         }}
         common={{
@@ -1871,9 +1884,6 @@ function PairedWorkspace({
         }}
       />
 
-      </KnowledgeCitationContext>
-      </IntentTraceDetailContext>
-
       {/* 2.0 子代理只读实时查看面板（不调用 LoadSession，不改变主会话 ID） */}
       <SubagentInspectionModal
         agentRuns={inspectionAgentRuns}
@@ -1896,7 +1906,6 @@ function PairedWorkspace({
         taskEvents={inspectionTaskEvents}
         visible={inspectionVisible}
       />
-      </AssetPreviewConnectionContext>
 
       {/* 全局侧栏：新对话、文件、变更、知识库、按日期分组的会话、设置、回收站 */}
       <SideDrawer
@@ -2041,7 +2050,13 @@ function PairedWorkspace({
         onClose={closeCitation}
         onError={addRelayErrorMessage}
       />
-    </MobileScreenShell>
+          </MobileScreenShell>
+          <OverlayPortalHost />
+        </View>
+      </OverlayPortalProvider>
+      </KnowledgeCitationContext>
+      </IntentTraceDetailContext>
+    </AssetPreviewConnectionContext>
   );
 }
 

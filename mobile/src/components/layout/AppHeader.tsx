@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { font, radius, weight } from "../../constants/theme";
@@ -26,6 +25,7 @@ type Props = {
   onOpenMenu: () => void;
   onOpenSession: () => void;
   planMode: boolean;
+  scrolled?: boolean;
   status: string;
   title: string;
   topInset: number;
@@ -46,8 +46,8 @@ export function describeConnection(status: string, connected: boolean, deviceID:
   return { label: `${device} · 离线`, tone: "off" };
 }
 
-// 对话页悬浮顶栏：透明穿透手势；空首页显示简洁在线胶囊，有对话时中间显示悬浮角色状态岛，
-// 聊天内容滚动接近顶部时自动平滑半透明化 (opacity: 0.26) 以免遮挡消息阅读。
+// 对话页顶栏：空首页显示简洁在线胶囊，有对话时中间显示清晰角色状态岛；
+// 位于主滚动容器上方独立占位，滚动时增加半透明玻璃底色与底部分隔线，避免消息与顶栏重叠。
 export function AppHeader({
   activity,
   busy,
@@ -61,6 +61,7 @@ export function AppHeader({
   onOpenMenu,
   onOpenSession,
   planMode,
+  scrolled = false,
   status,
   title,
   topInset,
@@ -69,6 +70,7 @@ export function AppHeader({
   const theme = useAppTheme();
   const styles = useThemedStyles(makeStyles);
   const { palette } = theme;
+  void nearHeader;
 
   const base = describeConnection(status, connected, deviceID);
   const { label, tone } = !connected
@@ -81,17 +83,6 @@ export function AppHeader({
           ? { label: "规划模式", tone: "ok" as Tone }
           : { label: "已就绪", tone: "ok" as Tone };
 
-  const islandOpacity = useRef(new Animated.Value(nearHeader && !emptyHome ? 0.26 : 1)).current;
-
-  useEffect(() => {
-    const targetOpacity = nearHeader && !emptyHome ? 0.26 : 1;
-    Animated.timing(islandOpacity, {
-      duration: 210,
-      easing: Easing.out(Easing.cubic),
-      toValue: targetOpacity,
-      useNativeDriver: true,
-    }).start();
-  }, [emptyHome, islandOpacity, nearHeader]);
 
   const dotColor =
     tone === "off"
@@ -107,11 +98,14 @@ export function AppHeader({
   const motionSlot = activityToMotionSlot(activity);
 
   return (
-    <View pointerEvents="box-none" style={[styles.root, { paddingTop: topInset + 4 }]}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.root, scrolled && styles.rootScrolled, { paddingTop: topInset + 4 }]}
+    >
       <View pointerEvents="box-none" style={styles.row}>
         <HeaderIconButton accessibilityLabel="打开侧栏" glassy icon="menu" onPress={onOpenMenu} />
 
-        <Animated.View pointerEvents="box-none" style={[styles.centerWrap, { opacity: islandOpacity }]}>
+        <View pointerEvents="box-none" style={styles.centerWrap}>
           {emptyHome ? (
             <Pressable
               accessibilityLabel="会话与设备设置"
@@ -155,7 +149,7 @@ export function AppHeader({
               </View>
             </Pressable>
           )}
-        </Animated.View>
+        </View>
 
         <View pointerEvents="box-none" style={styles.rightCluster}>
           {contextUsage !== undefined ? (
@@ -181,8 +175,14 @@ const makeStyles = ({ palette, shadow }: ReturnType<typeof useAppTheme>) =>
   StyleSheet.create({
     root: {
       backgroundColor: "transparent",
-      paddingBottom: 4,
+      borderBottomColor: palette.transparent,
+      borderBottomWidth: 1,
+      paddingBottom: 6,
       paddingHorizontal: 12,
+    },
+    rootScrolled: {
+      backgroundColor: palette.floatingGlass,
+      borderBottomColor: palette.hairline,
     },
     row: {
       alignItems: "flex-start",

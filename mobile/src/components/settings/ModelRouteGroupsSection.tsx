@@ -5,6 +5,7 @@ import { Feather } from "@expo/vector-icons";
 import { ButtonContent } from "../common/ButtonContent";
 import { font, radius, weight } from "../../constants/theme";
 import type { ModelRouteGroup, ModelRouteIntentGroup, ModelRouteRule, ModelRouteRuleCondition, ModelSummary } from "../../protocol";
+import { useMobileScrollShell } from "../../screens/MobileScreenShell";
 import { useAppTheme, useThemedStyles } from "../../theme/ThemeProvider";
 
 type Props = {
@@ -25,6 +26,7 @@ const strategyLabel: Record<ModelRouteGroup["strategy"], string> = {
 export function ModelRouteGroupsSection({ connected, groups, models, pending, onSave, onDelete }: Props) {
   const { palette } = useAppTheme();
   const styles = useThemedStyles(makeStyles);
+  const { scrollToTop } = useMobileScrollShell();
   const concreteModels = useMemo(() => models.filter((model) => !model.is_route_group), [models]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingID, setEditingID] = useState("");
@@ -74,6 +76,10 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
   const startNew = () => {
     reset();
     setFormOpen(true);
+  };
+  const collapseForm = () => {
+    reset();
+    scrollToTop(true);
   };
   const toggleMember = (modelID: string) => {
     if (members.includes(modelID)) {
@@ -153,7 +159,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
       <View style={styles.intro}>
         <View style={styles.introHeader}>
           <Text style={styles.title}>模型路由组</Text>
-          <Pressable accessibilityRole="button" onPress={formOpen ? reset : startNew} style={styles.secondary}>
+          <Pressable accessibilityRole="button" onPress={formOpen ? collapseForm : startNew} style={styles.secondary}>
             <Text style={styles.actionText}>{formOpen ? "收起" : "新建路由组"}</Text>
           </Pressable>
         </View>
@@ -178,23 +184,29 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
       ))}
       {formOpen ? <View style={styles.card}>
         <Text style={styles.title}>{editingID ? "编辑路由组" : "新建路由组"}</Text>
-        <TextInput accessibilityLabel="路由组 ID" autoCapitalize="none" autoCorrect={false} editable={!editingID} onChangeText={setID} placeholder="ID，例如 coding" placeholderTextColor={palette.ink4} style={styles.input} value={id} />
-        <TextInput accessibilityLabel="路由组名称" onChangeText={setName} placeholder="名称，例如 日常开发" placeholderTextColor={palette.ink4} style={styles.input} value={name} />
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>路由组 ID</Text>
+          <TextInput accessibilityLabel="路由组 ID" autoCapitalize="none" autoCorrect={false} editable={!editingID} onChangeText={setID} placeholder="例如 coding" placeholderTextColor={palette.ink3} style={styles.input} value={id} />
+        </View>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>路由组名称</Text>
+          <TextInput accessibilityLabel="路由组名称" onChangeText={setName} placeholder="例如 日常开发" placeholderTextColor={palette.ink3} style={styles.input} value={name} />
+        </View>
         <Text style={styles.label}>成员顺序</Text>
         {concreteModels.filter((model) => model.enabled !== false).map((model) => {
           const index = members.indexOf(model.id);
           const selected = index >= 0;
           return (
-            <View key={model.id} style={styles.memberRow}>
+            <View key={model.id} style={[styles.memberRow, selected && styles.memberRowSelected]}>
               <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => toggleMember(model.id)} style={styles.memberPick}>
-                <Feather color={selected ? palette.brandLight : palette.ink4} name={selected ? "check-square" : "square"} size={17} />
-                <Text numberOfLines={1} style={styles.flex}>{model.name || model.model_name || model.id}</Text>
+                <Feather color={selected ? palette.brandLight : palette.ink3} name={selected ? "check-square" : "square"} size={17} />
+                <Text numberOfLines={1} style={[styles.memberName, selected && styles.memberNameSelected]}>{model.name || model.model_name || model.id}</Text>
                 {selected ? <Text style={styles.order}>{index + 1}</Text> : null}
               </Pressable>
               {selected ? (
                 <View style={styles.reorder}>
-                  <Pressable accessibilityLabel="上移模型" disabled={index === 0} onPress={() => moveMember(index, -1)} style={styles.iconButton}><Feather color={index === 0 ? palette.ink4 : palette.ink2} name="arrow-up" size={15} /></Pressable>
-                  <Pressable accessibilityLabel="下移模型" disabled={index === members.length - 1} onPress={() => moveMember(index, 1)} style={styles.iconButton}><Feather color={index === members.length - 1 ? palette.ink4 : palette.ink2} name="arrow-down" size={15} /></Pressable>
+                  <Pressable accessibilityLabel="上移模型" disabled={index === 0} onPress={() => moveMember(index, -1)} style={styles.iconButton}><Feather color={index === 0 ? palette.ink4 : palette.ink1} name="arrow-up" size={15} /></Pressable>
+                  <Pressable accessibilityLabel="下移模型" disabled={index === members.length - 1} onPress={() => moveMember(index, 1)} style={styles.iconButton}><Feather color={index === members.length - 1 ? palette.ink4 : palette.ink1} name="arrow-down" size={15} /></Pressable>
                 </View>
               ) : null}
             </View>
@@ -220,9 +232,9 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
                 {members.map((memberID) => {
                   const model = concreteModels.find((item) => item.id === memberID);
                   return (
-                    <Pressable key={memberID} accessibilityRole="radio" accessibilityState={{ checked: role.selected === memberID }} onPress={() => role.setSelected(memberID)} style={styles.memberPick}>
-                      <Feather color={role.selected === memberID ? palette.brandLight : palette.ink4} name={role.selected === memberID ? "check-circle" : "circle"} size={16} />
-                      <Text style={styles.body}>{model?.name || model?.model_name || memberID}</Text>
+                    <Pressable key={memberID} accessibilityRole="radio" accessibilityState={{ checked: role.selected === memberID }} onPress={() => role.setSelected(memberID)} style={[styles.memberPick, role.selected === memberID && styles.memberPickSelected]}>
+                      <Feather color={role.selected === memberID ? palette.brandLight : palette.ink3} name={role.selected === memberID ? "check-circle" : "circle"} size={16} />
+                      <Text style={[styles.body, role.selected === memberID && styles.memberNameSelected]}>{model?.name || model?.model_name || memberID}</Text>
                     </Pressable>
                   );
                 })}
@@ -231,17 +243,17 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
                   const selected = role.backups.includes(memberID);
                   const model = concreteModels.find((item) => item.id === memberID);
                   return (
-                    <Pressable key={memberID} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => role.setBackups((current) => selected ? current.filter((item) => item !== memberID) : [...current, memberID])} style={styles.memberPick}>
-                      <Feather color={selected ? palette.brandLight : palette.ink4} name={selected ? "check-square" : "square"} size={16} />
-                      <Text style={styles.body}>{model?.name || model?.model_name || memberID}</Text>
+                    <Pressable key={memberID} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => role.setBackups((current) => selected ? current.filter((item) => item !== memberID) : [...current, memberID])} style={[styles.memberPick, selected && styles.memberPickSelected]}>
+                      <Feather color={selected ? palette.brandLight : palette.ink3} name={selected ? "check-square" : "square"} size={16} />
+                      <Text style={[styles.body, selected && styles.memberNameSelected]}>{model?.name || model?.model_name || memberID}</Text>
                       {selected ? (
                         <View style={styles.reorder}>
                           <Text style={styles.order}>{role.backups.indexOf(memberID) + 1}</Text>
                           <Pressable accessibilityLabel={`上移${role.title}备用模型`} disabled={role.backups.indexOf(memberID) === 0} onPress={() => moveBackup(role.backups, role.setBackups, role.backups.indexOf(memberID), -1)} style={styles.iconButton}>
-                            <Feather color={role.backups.indexOf(memberID) === 0 ? palette.ink4 : palette.ink2} name="arrow-up" size={14} />
+                            <Feather color={role.backups.indexOf(memberID) === 0 ? palette.ink4 : palette.ink1} name="arrow-up" size={14} />
                           </Pressable>
                           <Pressable accessibilityLabel={`下移${role.title}备用模型`} disabled={role.backups.indexOf(memberID) === role.backups.length - 1} onPress={() => moveBackup(role.backups, role.setBackups, role.backups.indexOf(memberID), 1)} style={styles.iconButton}>
-                            <Feather color={role.backups.indexOf(memberID) === role.backups.length - 1 ? palette.ink4 : palette.ink2} name="arrow-down" size={14} />
+                            <Feather color={role.backups.indexOf(memberID) === role.backups.length - 1 ? palette.ink4 : palette.ink1} name="arrow-down" size={14} />
                           </Pressable>
                         </View>
                       ) : null}
@@ -268,7 +280,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
           </View>
           {intentModelID ? (
             <>
-              <TextInput accessibilityLabel="意图置信度阈值" keyboardType="decimal-pad" onChangeText={setIntentConfidence} placeholder="置信度阈值 0 到 1" placeholderTextColor={palette.ink4} style={styles.input} value={intentConfidence} />
+              <TextInput accessibilityLabel="意图置信度阈值" keyboardType="decimal-pad" onChangeText={setIntentConfidence} placeholder="置信度阈值 0 到 1" placeholderTextColor={palette.ink3} style={styles.input} value={intentConfidence} />
               <Text style={styles.label}>意图类别</Text>
               {intentGroups.map((intent) => (
                 <View key={intent.id} style={styles.groupHeader}>
@@ -279,9 +291,9 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
                   }} style={styles.iconButton}><Feather color={palette.err} name="x" size={16} /></Pressable>
                 </View>
               ))}
-              <TextInput accessibilityLabel="意图 ID" autoCapitalize="none" onChangeText={setIntentIDDraft} placeholder="意图 ID，例如 tests" placeholderTextColor={palette.ink4} style={styles.input} value={intentIDDraft} />
-              <TextInput accessibilityLabel="意图名称" onChangeText={setIntentNameDraft} placeholder="意图名称，例如 编写测试" placeholderTextColor={palette.ink4} style={styles.input} value={intentNameDraft} />
-              <TextInput accessibilityLabel="意图描述和示例" onChangeText={setIntentDescriptionDraft} placeholder="简短描述或示例" placeholderTextColor={palette.ink4} style={styles.input} value={intentDescriptionDraft} />
+              <TextInput accessibilityLabel="意图 ID" autoCapitalize="none" onChangeText={setIntentIDDraft} placeholder="意图 ID，例如 tests" placeholderTextColor={palette.ink3} style={styles.input} value={intentIDDraft} />
+              <TextInput accessibilityLabel="意图名称" onChangeText={setIntentNameDraft} placeholder="意图名称，例如 编写测试" placeholderTextColor={palette.ink3} style={styles.input} value={intentNameDraft} />
+              <TextInput accessibilityLabel="意图描述和示例" onChangeText={setIntentDescriptionDraft} placeholder="简短描述或示例" placeholderTextColor={palette.ink3} style={styles.input} value={intentDescriptionDraft} />
               <Pressable disabled={!intentIDDraft.trim() || !intentNameDraft.trim()} onPress={addIntentGroup} style={[styles.secondary, (!intentIDDraft.trim() || !intentNameDraft.trim()) && styles.disabled]}><Text style={styles.actionText}>添加意图类别</Text></Pressable>
             </>
           ) : null}
@@ -298,7 +310,7 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
               <Pressable accessibilityLabel={`删除路由规则 ${rule.name}`} onPress={() => setRules((current) => current.filter((item) => item.id !== rule.id))} style={styles.iconButton}><Feather color={palette.err} name="x" size={16} /></Pressable>
             </View>
           ))}
-          <TextInput accessibilityLabel="规则名称" onChangeText={setRuleNameDraft} placeholder="规则名称，例如 带图请求" placeholderTextColor={palette.ink4} style={styles.input} value={ruleNameDraft} />
+          <TextInput accessibilityLabel="规则名称" onChangeText={setRuleNameDraft} placeholder="规则名称，例如 带图请求" placeholderTextColor={palette.ink3} style={styles.input} value={ruleNameDraft} />
           <Text style={styles.label}>目标模型</Text>
           <View style={styles.options}>
             {members.map((memberID) => {
@@ -321,22 +333,22 @@ export function ModelRouteGroupsSection({ connected, groups, models, pending, on
             <View style={styles.options}>
               {(ruleConditionType === "image" ? [["true", "带图片"], ["false", "无图片"]] : ruleConditionType === "agent_mode" ? [["chat", "Chat"], ["plan", "Plan"]] : intentGroups.map((intent) => [intent.id, intent.name])).map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: ruleConditionValue === value }} onPress={() => setRuleConditionValue(value)} style={[styles.option, ruleConditionValue === value && styles.optionActive]}><Text style={[styles.optionText, ruleConditionValue === value && styles.optionTextActive]}>{label}</Text></Pressable>)}
             </View>
-          ) : <TextInput accessibilityLabel="输入 Token 阈值" keyboardType="number-pad" onChangeText={setRuleConditionValue} placeholder="输入 Token 阈值" placeholderTextColor={palette.ink4} style={styles.input} value={ruleConditionValue} />}
+          ) : <TextInput accessibilityLabel="输入 Token 阈值" keyboardType="number-pad" onChangeText={setRuleConditionValue} placeholder="输入 Token 阈值" placeholderTextColor={palette.ink3} style={styles.input} value={ruleConditionValue} />}
           {ruleConditionType === "intent_group" && !intentModelID ? <Text style={styles.error}>意图规则需要启用意图分类模型。</Text> : null}
           <Pressable disabled={!ruleNameDraft.trim() || !ruleTargetModelID && members.length === 0 || ruleConditionType === "intent_group" && (!intentModelID || !ruleConditionValue)} onPress={addRule} style={[styles.secondary, (!ruleNameDraft.trim() || !members.length || ruleConditionType === "intent_group" && (!intentModelID || !ruleConditionValue)) && styles.disabled]}><Text style={styles.actionText}>添加规则</Text></Pressable>
         </View>
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: fallbackEnabled }} onPress={() => setFallbackEnabled((value) => !value)} style={styles.checkRow}>
-          <Feather color={fallbackEnabled ? palette.brandLight : palette.ink4} name={fallbackEnabled ? "check-square" : "square"} size={17} />
+          <Feather color={fallbackEnabled ? palette.brandLight : palette.ink3} name={fallbackEnabled ? "check-square" : "square"} size={17} />
           <Text style={styles.body}>模型请求未输出内容时，允许切到下一个合格成员重试</Text>
         </Pressable>
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: enabled }} onPress={() => setEnabled((value) => !value)} style={styles.checkRow}>
-          <Feather color={enabled ? palette.brandLight : palette.ink4} name={enabled ? "check-square" : "square"} size={17} />
+          <Feather color={enabled ? palette.brandLight : palette.ink3} name={enabled ? "check-square" : "square"} size={17} />
           <Text style={styles.body}>启用此路由组</Text>
         </Pressable>
         {members.length === 0 ? <Text style={styles.error}>至少选择一个模型。</Text> : null}
         {!validRoleModels ? <Text style={styles.error}>分阶段策略需要分别指定 Planner 和 Executor 首选模型。</Text> : null}
         <View style={styles.actions}>
-          {editingID ? <Pressable disabled={pending} onPress={reset} style={styles.secondary}><Text style={styles.actionText}>取消</Text></Pressable> : null}
+          {editingID ? <Pressable disabled={pending} onPress={collapseForm} style={styles.secondary}><Text style={styles.actionText}>取消</Text></Pressable> : null}
           <Pressable disabled={!connected || pending || !id.trim() || !name.trim() || members.length === 0 || !validRoleModels} onPress={save} style={[styles.primary, (!connected || pending || !id.trim() || !name.trim() || members.length === 0 || !validRoleModels) && styles.disabled]}>
             <ButtonContent color={palette.inkInverse} loading={pending} text={editingID ? "保存路由组" : "创建路由组"} />
           </Pressable>
@@ -355,13 +367,19 @@ const makeStyles = ({ palette }: ReturnType<typeof useAppTheme>) => StyleSheet.c
   flex: { flex: 1, minWidth: 0 },
   groupName: { color: palette.ink1, fontSize: font.body, fontWeight: weight.semibold },
   note: { color: palette.ink3, fontSize: font.caption, lineHeight: 18 },
-  body: { color: palette.ink2, flex: 1, fontSize: font.label },
+  body: { color: palette.ink1, flex: 1, fontSize: font.label },
   memberSummary: { color: palette.ink2, fontSize: font.caption, lineHeight: 19 },
+  fieldGroup: { gap: 5 },
+  fieldLabel: { color: palette.ink2, fontSize: font.caption, fontWeight: weight.semibold },
   input: { backgroundColor: palette.well, borderColor: palette.hairlineStrong, borderRadius: radius.md, borderWidth: 1, color: palette.ink1, minHeight: 42, paddingHorizontal: 11 },
-  label: { color: palette.ink2, fontSize: font.label, fontWeight: weight.semibold, marginTop: 2 },
-  memberRow: { alignItems: "center", borderBottomColor: palette.hairline, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row", minHeight: 40 },
-  memberPick: { alignItems: "center", flex: 1, flexDirection: "row", gap: 9, minHeight: 40 },
-  order: { color: palette.ink3, fontSize: font.caption, width: 18 },
+  label: { color: palette.ink1, fontSize: font.label, fontWeight: weight.semibold, marginTop: 2 },
+  memberRow: { alignItems: "center", borderColor: palette.hairline, borderRadius: radius.md, borderWidth: 1, flexDirection: "row", minHeight: 44, paddingHorizontal: 10 },
+  memberRowSelected: { backgroundColor: palette.brandWash, borderColor: palette.brandDeep },
+  memberPick: { alignItems: "center", borderRadius: radius.sm, flex: 1, flexDirection: "row", gap: 9, minHeight: 40, paddingHorizontal: 2 },
+  memberPickSelected: { backgroundColor: palette.brandWash, paddingHorizontal: 8 },
+  memberName: { color: palette.ink1, flex: 1, fontSize: font.body, minWidth: 0 },
+  memberNameSelected: { color: palette.ink1, fontWeight: weight.semibold },
+  order: { backgroundColor: palette.brandWashStrong, borderRadius: radius.pill, color: palette.brandLight, fontSize: font.caption, fontWeight: weight.semibold, minWidth: 22, overflow: "hidden", paddingHorizontal: 6, paddingVertical: 2, textAlign: "center" },
   reorder: { flexDirection: "row" },
   iconButton: { alignItems: "center", borderRadius: radius.sm, justifyContent: "center", minHeight: 34, minWidth: 34 },
   introHeader: { alignItems: "center", flexDirection: "row", gap: 8, justifyContent: "space-between" },
