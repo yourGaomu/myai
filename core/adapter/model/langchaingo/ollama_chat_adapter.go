@@ -29,17 +29,21 @@ func (OllamaChatAdapter) CreateModel(config modelport.CreationConfig) (modelport
 	if err := (OllamaChatAdapter{}).ValidateConfig(config); err != nil {
 		return nil, err
 	}
+	capabilities := domainmodel.NormalizeCapabilities(config.Capabilities, OllamaChatAdapter{}.Protocol())
 	model, err := ollama.New(
 		ollama.WithServerURL(config.BaseURL),
 		ollama.WithModel(config.ModelName),
-		ollama.WithHTTPClient(&http.Client{Transport: modelTransport{base: http.DefaultTransport, ollama: true}}),
+		ollama.WithHTTPClient(&http.Client{Transport: ollamaReasoningTransport{
+			base:         modelTransport{base: http.DefaultTransport, ollama: true},
+			capabilities: capabilities,
+		}}),
 	)
 	if err != nil {
 		return nil, err
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true,
-		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, OllamaChatAdapter{}.Protocol()),
+		ModelCapabilities: capabilities,
 		ImageInputFormat:  corellm.ImageInputFormatBinary,
 	}, nil
 }

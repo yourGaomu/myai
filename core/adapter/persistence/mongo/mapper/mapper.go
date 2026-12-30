@@ -366,13 +366,14 @@ func inputCapabilitiesFromStrings(values []string) []domainmodel.InputCapability
 }
 
 func GenerationSettingsDocumentFromDomain(settings generation.Settings) *po.GenerationSettingsDocument {
-	if settings.Temperature == nil && settings.TopP == nil && settings.MaxOutputTokens == nil {
+	if settings.Temperature == nil && settings.TopP == nil && settings.MaxOutputTokens == nil && settings.ReasoningLevel == nil {
 		return nil
 	}
 	return &po.GenerationSettingsDocument{
 		Temperature:     cloneFloat64(settings.Temperature),
 		TopP:            cloneFloat64(settings.TopP),
 		MaxOutputTokens: cloneInt(settings.MaxOutputTokens),
+		ReasoningLevel:  cloneString(settings.ReasoningLevel),
 	}
 }
 
@@ -409,7 +410,16 @@ func GenerationSettingsDomainFromDocument(document *po.GenerationSettingsDocumen
 		Temperature:     cloneFloat64(document.Temperature),
 		TopP:            cloneFloat64(document.TopP),
 		MaxOutputTokens: cloneInt(document.MaxOutputTokens),
+		ReasoningLevel:  cloneString(document.ReasoningLevel),
 	}
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
 }
 
 func cloneFloat64(value *float64) *float64 {

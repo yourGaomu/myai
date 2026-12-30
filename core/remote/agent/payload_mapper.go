@@ -80,6 +80,7 @@ func generationSettingsPayload(settings generation.Settings) protocol.Generation
 		Temperature:     settings.Temperature,
 		TopP:            settings.TopP,
 		MaxOutputTokens: settings.MaxOutputTokens,
+		ReasoningLevel:  settings.ReasoningLevel,
 	}
 }
 
@@ -88,6 +89,7 @@ func generationSettingsFromPayload(settings protocol.GenerationSettings) generat
 		Temperature:     settings.Temperature,
 		TopP:            settings.TopP,
 		MaxOutputTokens: settings.MaxOutputTokens,
+		ReasoningLevel:  settings.ReasoningLevel,
 	}
 }
 
@@ -100,6 +102,7 @@ func sessionGenerationPreferencesPayload(sessionID string, preferences service.S
 			Temperature:     preferences.Effective.Temperature,
 			TopP:            preferences.Effective.TopP,
 			MaxOutputTokens: preferences.Effective.MaxOutputTokens,
+			ReasoningLevel:  preferences.Effective.ReasoningLevel,
 		},
 		StyleInstruction: preferences.StyleInstruction,
 	}
@@ -144,6 +147,7 @@ func sessionSummaries(sessions []sessionresult.SessionListItem) []protocol.Sessi
 			AgentMode:      agentModePayload(session.AgentMode),
 			PermissionMode: session.PermissionMode,
 			ContextWindowK: session.ContextWindowK,
+			ReasoningLevel: session.ReasoningLevel,
 			Usage:          tokenUsageResultToPayload(session.Usage),
 			LastUsage:      tokenUsageResultToPayload(session.LastUsage),
 			CurrentPlan:    planPayload(session.CurrentPlan),

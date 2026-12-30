@@ -14,6 +14,7 @@ import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemePr
 import { BottomSheet } from "../common/BottomSheet";
 import { PulseDot, useReduceMotion } from "../common/MotionEffects";
 import { permissionModeOptions } from "../session/PermissionModePickerSheet";
+import { reasoningLevelShortLabel } from "../session/ReasoningLevelPickerSheet";
 
 type Props = {
   attachedFiles: ChatAttachment[];
@@ -28,6 +29,7 @@ type Props = {
   onOpenModelPicker?: () => void;
   onOpenPermission?: () => void;
   onOpenPermissionMode?: () => void;
+  onOpenReasoningPicker?: () => void;
   onOpenSession: () => void;
   onPause: () => void;
   onRemoveAttachedFile: (key: string) => void;
@@ -43,6 +45,9 @@ type Props = {
   permissionSummary?: string;
   planMode: boolean;
   planPending: boolean;
+  reasoningDisabled?: boolean;
+  reasoningLevel?: string;
+  reasoningLevels?: string[];
 };
 
 // 输入区：Plan 模式微光外框 + 待处理授权警示条 + 多模态 4 项附件面板（文件/图片/工作区/知识库）。
@@ -238,6 +243,32 @@ export function Composer(props: Props) {
             <Text numberOfLines={1} style={[styles.chipButtonText, styles.modelText]}>{props.modelLabel}</Text>
             <Feather color={palette.ink4} name="chevron-down" size={13} />
           </Pressable>
+          {props.reasoningLevels && props.reasoningLevels.length > 0 && props.onOpenReasoningPicker ? (
+            <Pressable
+              accessibilityLabel={`思考程度：${reasoningLevelShortLabel(props.reasoningLevel)}`}
+              accessibilityState={{ disabled: props.reasoningDisabled }}
+              disabled={props.reasoningDisabled}
+              onPress={props.onOpenReasoningPicker}
+              style={({ pressed }) => [
+                styles.chipButton,
+                Boolean(props.reasoningLevel) && styles.chipButtonOn,
+                pressed && styles.pressed,
+                props.reasoningDisabled && styles.dimmed,
+              ]}
+            >
+              <Feather
+                color={props.reasoningLevel ? palette.brandLight : palette.ink2}
+                name="cpu"
+                size={13}
+              />
+              <Text
+                numberOfLines={1}
+                style={[styles.chipButtonText, Boolean(props.reasoningLevel) && styles.chipButtonTextOn]}
+              >
+                {props.reasoningLevel ? `思考·${reasoningLevelShortLabel(props.reasoningLevel)}` : "思考"}
+              </Text>
+            </Pressable>
+          ) : null}
           <View style={styles.spacer} />
           {showStop ? (
             <Pressable

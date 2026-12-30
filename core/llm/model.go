@@ -140,6 +140,7 @@ func (m *Model) chatWithStreamToolsHandlerCtx(ctx context.Context, mes []llms.Me
 	if err := settings.Validate(); err != nil {
 		return ChatResult{}, fmt.Errorf("invalid resolved generation settings: %w", err)
 	}
+	ctx = WithRequestReasoningLevel(ctx, settings.ReasoningLevel)
 	var builder strings.Builder
 	var reasoningBuilder strings.Builder
 	streamed := false

@@ -3,18 +3,23 @@ package langchaingo
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 
 	"github.com/tmc/langchaingo/llms"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	domainmodel "myai/core/domain/model"
+	corellm "myai/core/llm"
 )
 
 type geminiModel struct {
-	name     string
-	endpoint string
-	client   *http.Client
+	name         string
+	endpoint     string
+	client       *http.Client
+	capabilities domainmodel.ModelCapabilities
 }
 
 var _ llms.Model = (*geminiModel)(nil)
@@ -35,6 +40,16 @@ func (m *geminiModel) GenerateContent(ctx context.Context, messages []llms.Messa
 	body, err := (protojson.MarshalOptions{AllowPartial: true, UseEnumNumbers: true}).Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode Gemini request: %w", err)
+	}
+	if patch := resolveReasoningBodyPatch(domainmodel.ProtocolGoogleGenerativeAI, m.capabilities, corellm.RequestReasoningLevel(ctx)); len(patch) > 0 {
+		var bodyMap map[string]json.RawMessage
+		if err := json.Unmarshal(body, &bodyMap); err == nil {
+			if applyReasoningJSONPatch(bodyMap, patch, domainmodel.ProtocolGoogleGenerativeAI) {
+				if updated, err := json.Marshal(bodyMap); err == nil {
+					body = updated
+				}
+			}
+		}
 	}
 	// The previous SDK uses the stream endpoint for history even when the
 	// caller does not request callbacks. Keep that wire behavior.

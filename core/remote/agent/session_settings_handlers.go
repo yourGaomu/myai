@@ -269,7 +269,17 @@ func (a *Agent) handleSessionGenerationSet(ctx context.Context, conn *websocket.
 	a.requestMu.Lock()
 	defer a.requestMu.Unlock()
 
-	if err := a.chatService.SetGenerationSettingsForSession(ctx, sessionID, generationSettingsFromPayload(payload.Settings)); err != nil {
+	next := generationSettingsFromPayload(payload.Settings)
+	if prefs, err := a.chatService.SessionPreferencesForSession(ctx, sessionID); err == nil {
+		if payload.PreserveNumericOverrides {
+			next.Temperature = prefs.SessionOverrides.Temperature
+			next.TopP = prefs.SessionOverrides.TopP
+			next.MaxOutputTokens = prefs.SessionOverrides.MaxOutputTokens
+		} else if next.ReasoningLevel == nil {
+			next.ReasoningLevel = prefs.SessionOverrides.ReasoningLevel
+		}
+	}
+	if err := a.chatService.SetGenerationSettingsForSession(ctx, sessionID, next); err != nil {
 		return err
 	}
 	result, err := a.sessionGenerationResult(ctx, sessionID, "生成参数已保存。")

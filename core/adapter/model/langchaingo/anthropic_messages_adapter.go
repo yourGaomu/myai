@@ -28,11 +28,13 @@ func (AnthropicMessagesAdapter) CreateModel(config modelport.CreationConfig) (mo
 	if err := (AnthropicMessagesAdapter{}).ValidateConfig(config); err != nil {
 		return nil, err
 	}
+	capabilities := domainmodel.NormalizeCapabilities(config.Capabilities, AnthropicMessagesAdapter{}.Protocol())
 	options := []anthropic.Option{
 		anthropic.WithToken(config.APIKey),
 		anthropic.WithModel(config.ModelName),
 		anthropic.WithHTTPClient(&http.Client{Transport: anthropicCacheTransport{
-			base: modelTransport{base: http.DefaultTransport, usage: anthropicMessagesUsage},
+			base:         modelTransport{base: http.DefaultTransport, usage: anthropicMessagesUsage},
+			capabilities: capabilities,
 		}}),
 	}
 	if config.BaseURL != "" {
@@ -44,7 +46,7 @@ func (AnthropicMessagesAdapter) CreateModel(config modelport.CreationConfig) (mo
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true, PrepareRequestContext: withAnthropicCachePrefix,
-		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, AnthropicMessagesAdapter{}.Protocol()),
+		ModelCapabilities: capabilities,
 		ImageInputFormat:  corellm.ImageInputFormatBinary,
 	}, nil
 }

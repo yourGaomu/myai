@@ -158,6 +158,22 @@ func RequestTopP(ctx context.Context) (float64, bool) {
 	return topP, ok
 }
 
+type requestReasoningLevelKey struct{}
+
+// WithRequestReasoningLevel attaches the resolved reasoning level to the request context.
+func WithRequestReasoningLevel(ctx context.Context, level string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, requestReasoningLevelKey{}, strings.ToLower(strings.TrimSpace(level)))
+}
+
+// RequestReasoningLevel returns the resolved reasoning level for this request, if any.
+func RequestReasoningLevel(ctx context.Context) string {
+	level, _ := ctx.Value(requestReasoningLevelKey{}).(string)
+	return level
+}
+
 type requestAttemptKey struct{}
 
 // RequestStreaming reports whether the SDK call expects a streaming response.

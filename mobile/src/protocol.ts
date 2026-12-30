@@ -664,6 +664,7 @@ export type SessionSummary = {
   agent_mode?: string;
   permission_mode?: string;
   context_window_k?: number;
+  reasoning_level?: string;
   usage?: TokenUsage;
   last_usage?: TokenUsage;
   current_plan?: Plan;
@@ -831,12 +832,14 @@ export type GenerationSettings = {
   temperature: number | null;
   top_p: number | null;
   max_output_tokens: number | null;
+  reasoning_level?: string | null;
 };
 
 export type ResolvedGenerationSettings = {
   temperature: number;
   top_p: number;
   max_output_tokens: number;
+  reasoning_level?: string;
 };
 
 export type SessionGenerationPreferences = {
@@ -854,6 +857,7 @@ export type SessionGenerationQueryPayload = {
 export type SessionGenerationSetPayload = {
   session_id?: string;
   settings: GenerationSettings;
+  preserve_numeric_overrides?: boolean;
 };
 
 export type SessionStyleSetPayload = {

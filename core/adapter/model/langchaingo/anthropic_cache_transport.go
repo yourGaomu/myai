@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	domainmessage "myai/core/domain/message"
+	domainmodel "myai/core/domain/model"
+	corellm "myai/core/llm"
 	modelport "myai/core/port/model"
 )
 
@@ -49,7 +51,8 @@ func withAnthropicCachePrefix(ctx context.Context, request modelport.GenerateReq
 }
 
 type anthropicCacheTransport struct {
-	base http.RoundTripper
+	base         http.RoundTripper
+	capabilities domainmodel.ModelCapabilities
 }
 
 var ephemeralCacheControl = json.RawMessage(`{"type":"ephemeral"}`)
@@ -67,6 +70,16 @@ func (t anthropicCacheTransport) RoundTrip(request *http.Request) (*http.Respons
 	body, err = addAnthropicCacheBreakpoints(body, prefix)
 	if err != nil {
 		return nil, fmt.Errorf("add Anthropic cache breakpoints: %w", err)
+	}
+	if patch := resolveReasoningBodyPatch(domainmodel.ProtocolAnthropicMessages, t.capabilities, corellm.RequestReasoningLevel(request.Context())); len(patch) > 0 {
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(body, &payload); err == nil {
+			if applyReasoningJSONPatch(payload, patch, domainmodel.ProtocolAnthropicMessages) {
+				if updated, err := json.Marshal(payload); err == nil {
+					body = updated
+				}
+			}
+		}
 	}
 	clone := request.Clone(request.Context())
 	clone.Body = io.NopCloser(bytes.NewReader(body))

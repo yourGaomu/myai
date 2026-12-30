@@ -68,6 +68,7 @@ import { useMCPTrust } from "../hooks/useMCPTrust";
 import { SubagentInspectionModal } from "../components/subagents/SubagentInspectionModal";
 import { ModelPickerSheet } from "../components/session/ModelPickerSheet";
 import { PermissionModePickerSheet } from "../components/session/PermissionModePickerSheet";
+import { ReasoningLevelPickerSheet } from "../components/session/ReasoningLevelPickerSheet";
 import { IntentTraceDetailContext } from "../components/chat/IntentTraceCard";
 import { MobileMainContent } from "./MobileMainContent";
 import { MobileScreenShell } from "./MobileScreenShell";
@@ -331,10 +332,12 @@ function PairedWorkspace({
   const [sessionSheetVisible, setSessionSheetVisible] = useState(false);
   const [modelPickerVisible, setModelPickerVisible] = useState(false);
   const [permissionModePickerVisible, setPermissionModePickerVisible] = useState(false);
+  const [reasoningPickerVisible, setReasoningPickerVisible] = useState(false);
   useEffect(() => {
     if (viewMode !== "chat") {
       setModelPickerVisible(false);
       setPermissionModePickerVisible(false);
+      setReasoningPickerVisible(false);
     }
   }, [viewMode]);
   const [sessionSheetContextFirst, setSessionSheetContextFirst] = useState(false);
@@ -829,6 +832,7 @@ function PairedWorkspace({
     setContextWindowK,
     setGenerationSettings,
     setPermissionMode,
+    setReasoningLevel,
     setStyleInstruction,
   } = useSessionSettingsActions({
     activeRequestIDRef,
@@ -1503,6 +1507,10 @@ function PairedWorkspace({
   }
 
   let dock: ReactNode = null;
+  const activeReasoningLevels = activeModel?.capabilities?.reasoning_levels || [];
+  const activeReasoningLevel = generationPreferences
+    ? generationPreferences.session_overrides.reasoning_level ?? generationPreferences.effective.reasoning_level ?? ""
+    : activeSession?.reasoning_level || "";
   if (viewMode === "chat") {
     dock = (
       <BottomDock
@@ -1523,6 +1531,7 @@ function PairedWorkspace({
         onOpenModelPicker={() => setModelPickerVisible(true)}
         onOpenPermission={() => setMinimizedPermissionID("")}
         onOpenPermissionMode={() => setPermissionModePickerVisible(true)}
+        onOpenReasoningPicker={() => setReasoningPickerVisible(true)}
         onOpenSession={openSessionSheet}
         onPause={pauseSession}
         onRemoveAttachedFile={removeAttachedFile}
@@ -1538,6 +1547,9 @@ function PairedWorkspace({
         permissionSummary={pendingPermission && !permissionSheetVisible ? toolTarget(pendingPermission.name, pendingPermission.arguments) : undefined}
         planMode={planMode}
         planPending={pendingActions.settings || !sessionID}
+        reasoningDisabled={!sessionID || !connected || pendingActions.generation}
+        reasoningLevel={activeReasoningLevel}
+        reasoningLevels={activeReasoningLevels}
         viewMode={viewMode}
       />
     );
@@ -2048,6 +2060,15 @@ function PairedWorkspace({
         onSelect={setPermissionMode}
         value={normalizePermission(activeSession?.permission_mode)}
         visible={permissionModePickerVisible}
+      />
+
+      <ReasoningLevelPickerSheet
+        disabled={!sessionID || !connected || pendingActions.generation}
+        levels={activeReasoningLevels}
+        onClose={() => setReasoningPickerVisible(false)}
+        onSelect={setReasoningLevel}
+        value={activeReasoningLevel}
+        visible={reasoningPickerVisible}
       />
 
       <SessionSheet
