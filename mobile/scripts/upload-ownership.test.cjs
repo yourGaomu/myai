@@ -38,7 +38,7 @@ const fileSystem = {
 const load = Module._load;
 Module._load = function (name, ...args) {
   if (name === "react") return react;
-  if (name === "expo-document-picker") return { getDocumentAsync: () => picker() };
+  if (name === "expo-document-picker") return { getDocumentAsync: (options) => picker(options) };
   if (name === "expo-file-system") return fileSystem;
   if (name === "react-native") return { Platform: { OS: "android" } };
   return load.call(this, name, ...args);
@@ -154,6 +154,31 @@ test("a late upload completes only into its initiating chat draft and never navi
   assert.deepEqual(h.render("one").attachedFiles, []);
   assert.equal(h.render("two").messageInput, "Draft two");
   assert.equal(h.render("two", "pairing-2").messageInput, "");
+});
+
+test("image picker uploads multiple selected photos in order, capped at ten without replacing existing files", async (t) => {
+  const photos = Array.from({ length: 12 }, (_, index) => ({
+    uri: `file:///test/photo-${index}.jpg`, name: `photo-${index}.jpg`, mimeType: "image/jpeg", size: 1,
+  }));
+  const targets = [];
+  picker = async (options) => {
+    assert.equal(options.multiple, true);
+    return { canceled: false, assets: photos };
+  };
+  const h = fileHarness(t, async ({ asset: selected }) => {
+    targets.push(selected.name);
+    return { asset_id: selected.name, file_name: selected.name, content_type: "image/jpeg", size: 1 };
+  });
+  let one = h.render("one");
+  one.setAttachedFiles((current) => [...current, { kind: "workspace_file", path: "readme.md", name: "readme.md", language: "markdown", content: "", size: 0, truncated: false, binary: false }]);
+  one = h.render("one");
+  await one.uploadLocalFile("image");
+  const attached = h.render("one").attachedFiles;
+  assert.deepEqual(targets, photos.slice(0, 9).map(({ name }) => name));
+  assert.equal(attached[0].path, "readme.md");
+  assert.deepEqual(attached.slice(1).map(({ file_name }) => file_name), photos.slice(0, 9).map(({ name }) => name));
+  assert.equal(attached.length, 10);
+  assert.match(h.errors[0][1], /最多添加 10 个附件/);
 });
 
 test("stale composer or picker cannot send under a new owner", async (t) => {

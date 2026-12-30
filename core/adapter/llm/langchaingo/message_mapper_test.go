@@ -79,3 +79,29 @@ func TestMessageMapperUsesBinaryImageFormat(t *testing.T) {
 		t.Fatalf("unexpected binary image: %#v", mapped[0].Parts[1])
 	}
 }
+
+func TestMessageMapperAllowsTenImagesAndNoByteBudget(t *testing.T) {
+	request := modelport.GenerateRequest{Messages: []domainmessage.Message{domainmessage.Text(domainmessage.RoleUser, "look")}}
+	var total int
+	for index := 0; index < modelport.MaxInputImages; index++ {
+		size := 1<<20 + 1
+		if index == 0 {
+			size = 6 << 20
+		}
+		data := make([]byte, size)
+		copy(data, []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01})
+		request.Images = append(request.Images, modelport.NewInputImage("image/jpeg", data))
+		request.Images[index].MessageIndex = 0
+		total += size
+	}
+	if total <= 12<<20 {
+		t.Fatal("fixture must exceed the former aggregate byte budget")
+	}
+	mapped, err := ToLLMRequestWithImageFormat(request, ImageInputFormatBinary)
+	if err != nil {
+		t.Fatalf("map image request: %v", err)
+	}
+	if len(mapped[0].Parts) != modelport.MaxInputImages+1 {
+		t.Fatalf("mapped %d content parts, want text plus %d images", len(mapped[0].Parts), modelport.MaxInputImages)
+	}
+}

@@ -29,19 +29,14 @@ func ToLLMRequestWithImageFormat(request modelport.GenerateRequest, format Image
 	if len(request.Images) > modelport.MaxInputImages {
 		return nil, errors.New("model request exceeds the image count limit")
 	}
-	total := 0
 	for _, image := range request.Images {
 		if image.MessageIndex < 0 || image.MessageIndex >= len(messages) || request.Messages[image.MessageIndex].Role != domainmessage.RoleUser {
 			return nil, errors.New("model request images must belong to user messages")
 		}
 		data := image.Bytes()
-		if len(data) > modelport.MaxInputImageBytes || len(data) > modelport.MaxTotalInputImageBytes-total {
-			return nil, errors.New("model request exceeds the image byte limit")
-		}
 		if (image.MIMEType != "image/jpeg" && image.MIMEType != "image/png") || http.DetectContentType(data) != image.MIMEType {
 			return nil, errors.New("model request images must be JPEG or PNG")
 		}
-		total += len(data)
 		message := &messages[image.MessageIndex]
 		if format == ImageInputFormatBinary {
 			message.Parts = append(message.Parts, llms.BinaryContent{MIMEType: image.MIMEType, Data: data})

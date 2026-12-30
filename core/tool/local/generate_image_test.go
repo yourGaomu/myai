@@ -99,13 +99,13 @@ func TestGenerateImageSavesLocalAssetAndPassesVerifiedReference(t *testing.T) {
 	generator := &imageGeneratorStub{result: imageport.GenerateResult{Data: generated, MIMEType: "image/png"}}
 	registry := imageRegistryStub{config: domain.Config{ID: "default", Name: "Default", Protocol: domain.ProtocolOpenAIImages, Enabled: true, IsDefault: true}, generator: generator}
 	tool := NewGenerateImageTool(workspace, registry, nil, func(_ context.Context, sessionID, assetID string) (filesport.Asset, error) {
-		if sessionID != "session-a" || assetID != asset.AssetID {
-			return filesport.Asset{}, filesport.ErrSessionAssetUnavailable
+		if sessionID == "parent-session" && assetID == asset.AssetID {
+			return asset, nil
 		}
-		return asset, nil
+		return filesport.Asset{}, filesport.ErrSessionAssetUnavailable
 	}, nil)
 	arguments, _ := json.Marshal(generateImageArgs{Prompt: "edit this image", ReferenceImages: []string{"asset:ast_local_source"}, OutputPath: "results/output.png"})
-	ctx := toolruntime.WithExecution(context.Background(), toolruntime.Execution{SessionID: "session-a", WorkspaceRoot: workspace})
+	ctx := toolruntime.WithExecution(context.Background(), toolruntime.Execution{SessionID: "subagent-session", ParentSessionID: "parent-session", IsSubagent: true, WorkspaceRoot: workspace})
 	output, err := tool.Call(ctx, arguments)
 	if err != nil {
 		t.Fatal(err)

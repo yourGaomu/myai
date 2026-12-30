@@ -63,7 +63,7 @@ export function Composer(props: Props) {
   const showStop = canPause || pendingPause;
   const activePermissionOption =
     permissionModeOptions.find((item) => item.key === (props.permissionMode || "ask")) || permissionModeOptions[1];
-  const ready = !busy && (messageInput.trim() !== "" || attachedFiles.length > 0);
+  const ready = !busy && !pendingUpload && (messageInput.trim() !== "" || attachedFiles.length > 0);
   const sendScale = useRef(new Animated.Value(1)).current;
   const prevReadyRef = useRef(ready);
 

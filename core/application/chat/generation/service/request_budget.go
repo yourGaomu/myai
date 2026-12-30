@@ -16,6 +16,7 @@ import (
 	routegroup "myai/core/domain/modelroute"
 	corellm "myai/core/llm"
 	modelport "myai/core/port/model"
+	"myai/core/session"
 )
 
 func requestBudget(command generationcommand.Run, tools []modelport.Tool) (contextmgr.RequestBudget, error) {
@@ -175,7 +176,11 @@ func (s AgentLoopService) generateSample(ctx context.Context, command *generatio
 				}
 			}
 		}
-		imageTokens, err := s.addRequestImages(ctx, command.Session.ID, command.Model, images, snapshot, command.Session.Messages, budget, &request)
+		parentSessionID := ""
+		if command.Session.Kind == session.KindSubagent {
+			parentSessionID = command.Session.ParentSessionID
+		}
+		imageTokens, err := s.addRequestImages(ctx, command.Session.ID, parentSessionID, command.Model, images, snapshot, command.Session.Messages, budget, &request)
 		if err == nil {
 			effectiveBudget = budget
 		}
