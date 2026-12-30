@@ -22,11 +22,15 @@ type generationSettingsTransport struct {
 	base             http.RoundTripper
 	legacyMaxTokens  bool
 	promptCacheModel string
+	protocol         domainmodel.Protocol
+	capabilities     domainmodel.ModelCapabilities
 }
 
 func (t generationSettingsTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	topP, hasTopP := corellm.RequestTopP(request.Context())
-	if request.Body == nil || !strings.HasSuffix(request.URL.Path, "/chat/completions") || !hasTopP && !t.legacyMaxTokens && t.promptCacheModel == "" {
+	reasoningLevel := corellm.RequestReasoningLevel(request.Context())
+	reasoningPatch := resolveReasoningBodyPatch(t.protocol, t.capabilities, reasoningLevel)
+	if request.Body == nil || !strings.HasSuffix(request.URL.Path, "/chat/completions") || !hasTopP && !t.legacyMaxTokens && t.promptCacheModel == "" && len(reasoningPatch) == 0 {
 		return t.base.RoundTrip(request)
 	}
 	body, err := io.ReadAll(request.Body)
@@ -51,6 +55,9 @@ func (t generationSettingsTransport) RoundTrip(request *http.Request) (*http.Res
 		if key, ok := openAIPromptCacheKey(payload, t.promptCacheModel); ok {
 			payload["prompt_cache_key"], _ = json.Marshal(key)
 		}
+	}
+	if len(reasoningPatch) > 0 {
+		applyReasoningJSONPatch(payload, reasoningPatch, t.protocol)
 	}
 	body, err = json.Marshal(payload)
 	if err != nil {

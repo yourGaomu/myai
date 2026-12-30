@@ -170,7 +170,7 @@ export function AIMemoryPanel({
         {/* 提取异常提示 (如有) */}
         {extractionJobs.length > 0 ? (
           <View style={styles.extractionBanner}>
-            <View style={styles.iconRow}>
+            <View style={styles.bannerLeadRow}>
               <Feather color={palette.warn} name="alert-triangle" size={15} />
               <Text style={styles.extractionBannerText}>有 {extractionJobs.length} 项提取任务待处理</Text>
             </View>
@@ -191,13 +191,13 @@ export function AIMemoryPanel({
               onPress={() => setShowCandidates((prev) => !prev)}
               style={({ pressed }) => buttonFeedback(styles.candidateBannerHeader, pressed)}
             >
-              <View style={styles.iconRow}>
+              <View style={styles.bannerLeadRow}>
                 <Feather color={palette.brand} name="bell" size={16} />
-                <Text style={styles.candidateBannerTitle}>
+                <Text numberOfLines={2} style={styles.candidateBannerTitle}>
                   发现 {candidates.length} 条待审核记忆候选
                 </Text>
               </View>
-              <View style={styles.iconRow}>
+              <View style={styles.candidateBannerAction}>
                 <Text style={styles.candidateBannerToggle}>{showCandidates ? "收起" : "审核"}</Text>
                 <Feather color={palette.ink2} name={showCandidates ? "chevron-up" : "chevron-down"} size={15} />
               </View>
@@ -661,9 +661,14 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     },
     iconRow: {
       alignItems: "center",
-      flex: 1,
       flexDirection: "row",
       gap: 6,
+    },
+    bannerLeadRow: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      gap: 8,
       minWidth: 0,
     },
     headerRow: {
@@ -746,14 +751,23 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     candidateBannerHeader: {
       alignItems: "center",
       flexDirection: "row",
+      gap: 10,
       justifyContent: "space-between",
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
     candidateBannerTitle: {
       color: palette.ink1,
+      flex: 1,
+      flexShrink: 1,
       fontSize: font.body,
       fontWeight: weight.semibold,
+    },
+    candidateBannerAction: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 4,
     },
     candidateBannerToggle: {
       color: palette.ink2,

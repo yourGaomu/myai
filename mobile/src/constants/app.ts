@@ -4,5 +4,5 @@ export const defaultRelayURL = "https://relay.mikasa.wiki";
 export const mobileSettingsKey = "myai.mobile.settings.v1";
 export const mobileAppVersion = "1.2.2";
 export const mobileAndroidVersionCode = 12;
-export const maxAttachedFiles = 5;
+export const maxAttachedFiles = 10;
 export const androidBottomInsetFallback = 26;

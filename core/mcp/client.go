@@ -140,6 +140,25 @@ func NewClient(config ServerConfig) *Client {
 	return client
 }
 
+// TestHTTPServer performs the MCP initialize handshake and tool discovery
+// without publishing tools or calling any tool on the remote server.
+func TestHTTPServer(ctx context.Context, config ServerConfig) (int, error) {
+	if config.URL == "" || config.Command != "" {
+		return 0, errors.New("HTTP MCP test requires an endpoint and no local command")
+	}
+	config.Trust = &trust.Policy{Allow: true}
+	client := NewClient(config)
+	if err := client.Start(ctx); err != nil {
+		return 0, err
+	}
+	defer client.Close()
+	tools, err := client.ListTools(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return len(tools), nil
+}
+
 func (c *Client) Start(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()

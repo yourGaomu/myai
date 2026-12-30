@@ -22,3 +22,11 @@ type mcpCatalogStatusReader interface {
 type mcpDetailReader interface {
 	MCPServerDetail(serverName, sessionID, cursor string) (mcp.ServerDetail, error)
 }
+
+type mcpManagementFacade interface {
+	ManagedMCPServers() ([]mcp.ManagedServer, error)
+	TestManagedMCPServer(context.Context, mcp.ManagedServer) (int, error)
+	SaveManagedMCPServer(context.Context, mcp.ManagedServer) error
+	SetManagedMCPEnabled(context.Context, string, bool) error
+	DeleteManagedMCPServer(context.Context, string) error
+}

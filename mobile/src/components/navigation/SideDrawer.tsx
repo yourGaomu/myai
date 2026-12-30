@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Animated, Easing, Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Animated, Easing, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { androidBottomInsetFallback } from "../../constants/app";
 import type { SessionSummary } from "../../protocol";
 import type { ViewMode } from "../../types/app";
 import type { ButtonFeedback } from "../../types/ui";
@@ -10,6 +11,7 @@ import { groupSessionsByDate } from "../../utils/session";
 import { useAppTheme } from "../../theme/ThemeProvider";
 import { CharacterAvatar } from "../common/CharacterAvatar";
 import { PulseDot, useReduceMotion } from "../common/MotionEffects";
+import { OverlayModal } from "../common/OverlayPortal";
 import { Spinner } from "../common/Spinner";
 import { useDrawerStyles } from "./sideDrawerStyles";
 
@@ -120,7 +122,7 @@ export function SideDrawer(props: Props) {
   const total = sessions.filter((s) => !s.deleted).length;
 
   return (
-    <Modal animationType="none" navigationBarTranslucent onRequestClose={onClose} statusBarTranslucent transparent visible>
+    <OverlayModal onRequestClose={onClose} visible={mounted}>
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: fade }]}>
           <Pressable accessibilityLabel="关闭侧栏" onPress={onClose} style={{ flex: 1 }} />
@@ -129,7 +131,7 @@ export function SideDrawer(props: Props) {
           style={[
             styles.sheet,
             {
-              paddingBottom: Math.max(insets.bottom, Platform.OS === "android" ? 20 : 12) + 6,
+              paddingBottom: Math.max(insets.bottom, Platform.OS === "android" ? androidBottomInsetFallback : 20) + 6,
               paddingTop: Math.max(insets.top, 24) + 12,
               transform: [{ translateX: slide }],
               width: drawerWidth,
@@ -203,7 +205,7 @@ export function SideDrawer(props: Props) {
           </View>
         </Animated.View>
       </View>
-    </Modal>
+    </OverlayModal>
   );
 }
 

@@ -25,6 +25,7 @@ import (
 	"myai/core/contextmgr"
 	message "myai/core/domain/message"
 	domaintool "myai/core/domain/tool"
+	"myai/core/imageasset"
 	"myai/core/port/files"
 	modelport "myai/core/port/model"
 	"myai/core/session"
@@ -242,7 +243,7 @@ func TestSelectedAttachmentTailIgnoresEmbeddedNonUserAndUnselectedReferences(t *
 			request := modelport.GenerateRequest{Messages: tc.selected}
 			snapshot := contextmgr.Snapshot{Messages: tc.selected}
 			budget := contextmgr.NewRequestBudget(16000, 0, 1024)
-			if _, err := service.addRequestImages(t.Context(), "session", &visionModel{}, &turnImages{}, snapshot, transcript, budget, &request); err != nil {
+			if _, err := service.addRequestImages(t.Context(), "session", "", &visionModel{}, &turnImages{}, snapshot, transcript, budget, &request); err != nil {
 				t.Fatal(err)
 			}
 			if (len(request.Images) == 1) != tc.wantImage || (len(fileService.requests) == 1) != tc.wantImage {
@@ -300,7 +301,7 @@ func TestImageInputReportsUnavailabilityAndEnforcesBudgets(t *testing.T) {
 	wrong.Data = []byte("echoed-private-data")
 	wrong.Asset.Size = int64(len(wrong.Data))
 	large := photo
-	large.Asset.Size = modelport.MaxInputImageBytes + 1
+	large.Asset.Size = imageasset.MaxSourceBytes + 1
 	wide := visionFixture(t, "photo", "image/jpeg", 16385, 1)
 	badChecksum := photo
 	badChecksum.Asset.Checksum = strings.Repeat("0", 64)
@@ -316,7 +317,7 @@ func TestImageInputReportsUnavailabilityAndEnforcesBudgets(t *testing.T) {
 	}{
 		{name: "cross-session", sessionID: "other", wantText: "unavailable in this session"},
 		{name: "unsupported adapter", model: &pendingModel{}, wantText: "Chat Completions"},
-		{name: "oversized", asset: large, wantText: "5 MiB limit"},
+		{name: "oversized", asset: large, wantText: "16 MiB image processing limit"},
 		{name: "resolution", asset: wide, wantReads: 1, wantText: "resolution limit"},
 		{name: "context", window: 200, wantText: "context has insufficient space"},
 		{name: "invalid bytes", asset: wrong, wantReads: 1, wantText: "not a complete supported image"},
@@ -341,7 +342,7 @@ func TestImageInputReportsUnavailabilityAndEnforcesBudgets(t *testing.T) {
 			req := modelport.GenerateRequest{Messages: messages}
 			fileService := &visionFileService{assets: map[string]files.Download{"photo": tc.asset}, downloadErr: tc.download}
 			service := AgentLoopService{AssetFiles: fileService, LookupSessionAsset: fileService.lookup}
-			tokens, err := service.addRequestImages(t.Context(), tc.sessionID, tc.model, &turnImages{}, contextmgr.Snapshot{Messages: messages}, messages, contextmgr.NewRequestBudget(tc.window, 0, 0), &req)
+			tokens, err := service.addRequestImages(t.Context(), tc.sessionID, "", tc.model, &turnImages{}, contextmgr.Snapshot{Messages: messages}, messages, contextmgr.NewRequestBudget(tc.window, 0, 0), &req)
 			if err != nil || len(req.Images) != 0 || len(fileService.requests) != tc.wantReads || tokens != 0 {
 				t.Fatalf("images=%d downloads=%d tokens=%d error=%v", len(req.Images), len(fileService.requests), tokens, err)
 			}
@@ -353,32 +354,58 @@ func TestImageInputReportsUnavailabilityAndEnforcesBudgets(t *testing.T) {
 	}
 }
 
-func TestImageInputLimitsCountAndTotalDownloadBytes(t *testing.T) {
-	for _, each := range []int{1024, 5 << 20} {
-		t.Run(fmt.Sprint(each), func(t *testing.T) {
-			fileService := &visionFileService{assets: make(map[string]files.Download)}
-			var references []files.Download
-			for index := range 5 {
-				id := fmt.Sprintf("photo-%d", index)
-				item := visionFixture(t, id, "image/jpeg", 7, 5)
-				item.Data = append(item.Data, make([]byte, each-len(item.Data))...)
-				item.Asset.Size = int64(each)
-				fileService.assets[id] = item
-				references = append(references, item)
-			}
-			service := AgentLoopService{AssetFiles: fileService, LookupSessionAsset: fileService.lookup}
-			current := &session.Session{ID: "session", Messages: []message.Message{imageMessage("examine these", references...)}}
-			model := &visionModel{}
-			service.Contexts = contextservice.SnapshotService{}
-			if _, err := service.Run(t.Context(), command.Run{Session: current, Model: model}); err != nil {
-				t.Fatal(err)
-			}
-			request := model.requests[0]
-			want := min(modelport.MaxInputImages, modelport.MaxTotalInputImageBytes/each)
-			if len(request.Images) != want || len(fileService.requests) != want || !requestContainsText(request, "Image content was not provided") {
-				t.Fatalf("images=%d downloads=%d want=%d", len(request.Images), len(fileService.requests), want)
-			}
-		})
+func TestImageInputLimitIsTenImagesWithoutPerImageOrAggregateByteBudget(t *testing.T) {
+	fileService := &visionFileService{assets: make(map[string]files.Download)}
+	var references []files.Download
+	for index := range modelport.MaxInputImages + 1 {
+		id := fmt.Sprintf("photo-%d", index)
+		item := visionFixture(t, id, "image/jpeg", 7, 5)
+		each := 1<<20 + 1
+		if index == 0 {
+			each = 6 << 20 // over the removed per-image limit
+		}
+		item.Data = append(item.Data, make([]byte, each-len(item.Data))...)
+		item.Asset.Size = int64(each)
+		fileService.assets[id] = item
+		references = append(references, item)
+	}
+	service := AgentLoopService{AssetFiles: fileService, LookupSessionAsset: fileService.lookup, Contexts: contextservice.SnapshotService{}}
+	current := &session.Session{ID: "session", Messages: []message.Message{imageMessage("examine these", references...)}}
+	model := &visionModel{}
+	if _, err := service.Run(t.Context(), command.Run{Session: current, Model: model}); err != nil {
+		t.Fatal(err)
+	}
+	request := model.requests[0]
+	if len(request.Images) != modelport.MaxInputImages || len(fileService.requests) != modelport.MaxInputImages {
+		t.Fatalf("images=%d downloads=%d want=%d", len(request.Images), len(fileService.requests), modelport.MaxInputImages)
+	}
+	if !requestContainsText(request, "too many images for this request") {
+		t.Fatal("the eleventh image was not reported as over the per-turn count limit")
+	}
+	var total int
+	for _, image := range request.Images {
+		total += len(image.Bytes())
+	}
+	if total <= 12<<20 || len(request.Images[0].Bytes()) <= 5<<20 {
+		t.Fatalf("test did not exceed the removed byte budgets: image=%d total=%d", len(request.Images[0].Bytes()), total)
+	}
+}
+
+func TestSubagentCanLoadParentSessionImage(t *testing.T) {
+	photo := visionFixture(t, "photo", "image/jpeg", 7, 5)
+	fileService := &visionFileService{assets: map[string]files.Download{"photo": photo}}
+	lookup := func(_ context.Context, sessionID, id string) (files.Asset, error) {
+		if sessionID == "parent" && id == photo.Asset.AssetID {
+			return photo.Asset, nil
+		}
+		return files.Asset{}, files.ErrSessionAssetUnavailable
+	}
+	service := AgentLoopService{AssetFiles: fileService, LookupSessionAsset: lookup}
+	transcript := []message.Message{imageMessage("Use the parent image", photo)}
+	request := modelport.GenerateRequest{Messages: transcript}
+	_, err := service.addRequestImages(t.Context(), "child", "parent", &visionModel{}, &turnImages{}, contextmgr.Snapshot{Messages: transcript}, transcript, contextmgr.NewRequestBudget(16000, 0, 1024), &request)
+	if err != nil || len(request.Images) != 1 || len(fileService.requests) != 1 {
+		t.Fatalf("parent attachment was not loaded: images=%d downloads=%d error=%v", len(request.Images), len(fileService.requests), err)
 	}
 }
 

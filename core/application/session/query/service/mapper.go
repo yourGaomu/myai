@@ -2,6 +2,7 @@ package service
 
 import (
 	sessionresult "myai/core/application/session/result"
+	"myai/core/domain/generation"
 	repository "myai/core/port/repository"
 	"myai/core/session"
 )
@@ -9,10 +10,15 @@ import (
 func SessionListItems(records []repository.SessionRecord) []sessionresult.SessionListItem {
 	items := make([]sessionresult.SessionListItem, 0, len(records))
 	for _, record := range records {
+		reasoningLevel := ""
+		if record.GenerationSettings.ReasoningLevel != nil {
+			reasoningLevel = generation.NormalizeReasoningLevel(*record.GenerationSettings.ReasoningLevel)
+		}
 		items = append(items, sessionresult.SessionListItem{
 			ID: record.ID, Title: record.DisplayTitle(), TitleRevision: record.TitleRevision, Model: record.Model,
 			AgentMode: record.AgentMode, PermissionMode: record.PermissionMode,
-			ContextWindowK: record.ContextWindowK, Usage: TokenUsageResultFromRecord(record.Usage),
+			ContextWindowK: record.ContextWindowK, ReasoningLevel: reasoningLevel,
+			Usage: TokenUsageResultFromRecord(record.Usage),
 			LastUsage: TokenUsageResultFromRecord(record.LastUsage), CurrentPlan: record.CurrentPlan,
 			RAGSettings: session.CloneRAGSettings(record.RAGSettings),
 			Deleted:     record.Deleted, DeletedAt: record.DeletedAt,

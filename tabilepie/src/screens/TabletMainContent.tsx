@@ -116,6 +116,9 @@ export function TabletMainContent({
           onRefreshSessions={settings.onRefreshSessions}
           onRefreshSkills={settings.onRefreshSkills}
           onReloadSkills={settings.onReloadSkills}
+          onImportSkill={settings.onImportSkill}
+          onDeleteSkill={settings.onDeleteSkill}
+          skillImporting={settings.skillImporting}
           onRefreshPlugins={settings.onRefreshPlugins}
           onReloadPlugins={settings.onReloadPlugins}
           mcp={settings.mcp}

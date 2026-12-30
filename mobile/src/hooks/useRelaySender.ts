@@ -20,7 +20,7 @@ export function useRelaySender({
   return useCallback(
     (type: RelayMessage["type"], overrides: Partial<RelayMessage> = {}) => {
       const handlesOwnErrors = type === "asset_image_preview" || type === "mcp_list" || type === "mcp_detail" ||
-        type === "mcp_reload" || type === "mcp_trust" || type === "session_context_query" || type === "session_rename" ||
+        type === "mcp_reload" || type === "mcp_manage" || type === "mcp_trust" || type === "session_context_query" || type === "session_rename" ||
         type === "knowledge_source_read";
       const socket = socketRef.current;
       if (!socket || currentPairingRef.current !== socket.pairing) {

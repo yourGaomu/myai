@@ -299,6 +299,9 @@ type Props = {
   onRefreshSessions: () => void;
   onRefreshSkills: () => void;
   onReloadSkills: () => void;
+  onImportSkill: () => void;
+  onDeleteSkill: (path: string) => void;
+  skillImporting: boolean;
   onRefreshPlugins: () => void;
   onReloadPlugins: () => void;
   mcp: MCPCatalogControls;
@@ -519,6 +522,9 @@ export function SettingsPanel({
   onRefreshSessions,
   onRefreshSkills,
   onReloadSkills,
+  onImportSkill,
+  onDeleteSkill,
+  skillImporting,
   onRefreshPlugins,
   onReloadPlugins,
   onSetPluginEnabled,
@@ -1363,6 +1369,20 @@ export function SettingsPanel({
     </View>
   );
 
+  const confirmDeleteSkill = (item: SkillSummary) => {
+    if (!item.path) return;
+    const remove = () => onDeleteSkill(item.path!);
+    const message = `确定删除“${item.name}”吗？这个技能目录会从 Agent 中移除。`;
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(message)) remove();
+      return;
+    }
+    Alert.alert("删除 Skill", message, [
+      { text: "取消", style: "cancel" },
+      { text: "删除", style: "destructive", onPress: remove },
+    ]);
+  };
+
   const skillSection = (
     <View style={styles.sectionStack}>
       <View style={[styles.settingCard, !wideLayout && styles.settingCardCompact]}>
@@ -1373,6 +1393,13 @@ export function SettingsPanel({
           {skillRoot ? <Text numberOfLines={1} style={styles.skillPath}>{skillRoot}</Text> : null}
         </View>
         <View style={styles.rowCompact}>
+          <Pressable
+            disabled={pendingActions.skills || skillImporting}
+            onPress={onImportSkill}
+            style={({ pressed }) => buttonFeedback([styles.settingAction, (pendingActions.skills || skillImporting) && styles.disabledButton], pressed)}
+          >
+            <ButtonContent color={palette.ink1} loading={skillImporting} text={skillImporting ? "选择中" : "导入 ZIP"} />
+          </Pressable>
           <Pressable
             disabled={pendingActions.skills}
             onPress={onRefreshSkills}
@@ -1428,6 +1455,19 @@ export function SettingsPanel({
                     ) : null}
                     {item.updated_at ? <Text style={styles.settingMeta}>更新于 {formatDate(item.updated_at)}</Text> : null}
                     {item.path ? <Text selectable style={styles.skillPath}>{item.path}</Text> : null}
+                    {item.path ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pendingActions.skills}
+                        onPress={() => confirmDeleteSkill(item)}
+                        style={({ pressed }) => buttonFeedback([styles.settingAction, pendingActions.skills && styles.disabledButton], pressed)}
+                      >
+                        <View style={styles.rowCompact}>
+                          <Feather color={palette.err} name="trash-2" size={15} />
+                          <Text style={[styles.settingTitle, { color: palette.err }]}>删除技能</Text>
+                        </View>
+                      </Pressable>
+                    ) : null}
                     {!item.description && !triggers.length && !item.updated_at && !item.path ? (
                       <Text style={styles.settingMeta}>没有更多技能信息</Text>
                     ) : null}

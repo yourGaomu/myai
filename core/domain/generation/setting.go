@@ -3,6 +3,7 @@ package generation
 import (
 	"fmt"
 	"math"
+	"strings"
 )
 
 const (
@@ -12,23 +13,52 @@ const (
 	MaxOutputTokensLimit   = 131072
 )
 
+var validReasoningLevels = map[string]struct{}{
+	"":       {},
+	"off":    {},
+	"low":    {},
+	"medium": {},
+	"high":   {},
+	"xhigh":  {},
+	"max":    {},
+}
+
+func NormalizeReasoningLevel(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+func IsValidReasoningLevel(level string) bool {
+	_, ok := validReasoningLevels[NormalizeReasoningLevel(level)]
+	return ok
+}
+
 type Settings struct {
 	Temperature     *float64
 	TopP            *float64
 	MaxOutputTokens *int
+	ReasoningLevel  *string
 }
 
 type ResolvedSettings struct {
 	Temperature     float64
 	TopP            float64
 	MaxOutputTokens int
+	ReasoningLevel  string
 }
 
 func (settings ResolvedSettings) Validate() error {
+	var reasoning *string
+	if normalized := NormalizeReasoningLevel(settings.ReasoningLevel); normalized != "" {
+		reasoning = &normalized
+	} else if settings.ReasoningLevel != "" {
+		// Preserve whitespace-only strings? Normalize treats them as empty.
+		reasoning = nil
+	}
 	return Validate(Settings{
 		Temperature:     &settings.Temperature,
 		TopP:            &settings.TopP,
 		MaxOutputTokens: &settings.MaxOutputTokens,
+		ReasoningLevel:  reasoning,
 	})
 }
 
@@ -45,6 +75,7 @@ func Clone(settings Settings) Settings {
 		Temperature:     cloneFloat64(settings.Temperature),
 		TopP:            cloneFloat64(settings.TopP),
 		MaxOutputTokens: cloneInt(settings.MaxOutputTokens),
+		ReasoningLevel:  cloneReasoningLevel(settings.ReasoningLevel),
 	}
 }
 
@@ -71,6 +102,12 @@ func Validate(settings Settings) error {
 		value := *settings.MaxOutputTokens
 		if value < 1 || value > MaxOutputTokensLimit {
 			return fmt.Errorf("max_output_tokens must be between 1 and %d", MaxOutputTokensLimit)
+		}
+	}
+	if settings.ReasoningLevel != nil {
+		level := NormalizeReasoningLevel(*settings.ReasoningLevel)
+		if !IsValidReasoningLevel(level) {
+			return fmt.Errorf("unsupported reasoning_level: %q", *settings.ReasoningLevel)
 		}
 	}
 	return nil
@@ -103,6 +140,20 @@ func apply(target *ResolvedSettings, source Settings) {
 	if source.MaxOutputTokens != nil {
 		target.MaxOutputTokens = *source.MaxOutputTokens
 	}
+	if source.ReasoningLevel != nil {
+		target.ReasoningLevel = NormalizeReasoningLevel(*source.ReasoningLevel)
+	}
+}
+
+func cloneReasoningLevel(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	normalized := NormalizeReasoningLevel(*value)
+	if normalized == "" {
+		return nil
+	}
+	return &normalized
 }
 
 func cloneFloat64(value *float64) *float64 {

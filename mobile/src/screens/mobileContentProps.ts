@@ -104,6 +104,7 @@ export type SettingsContentProps = {
   imageModelMessage: string;
   imageModelMessageError: boolean;
   imageModelTestResult: { ok: boolean; message: string; latency_ms: number; mime_type?: string } | null;
+  imageModelLoaded?: boolean;
   imageModelLoading: boolean;
   onRefreshImageModels: () => boolean;
   onAddImageModel: (payload: ImageModelConfigAddPayload) => boolean;
@@ -147,6 +148,9 @@ export type SettingsContentProps = {
   onRefreshSessions: () => void;
   onRefreshSkills: () => void;
   onReloadSkills: () => void;
+  onImportSkill: () => void;
+  onDeleteSkill: (path: string) => void;
+  skillImporting: boolean;
   onRefreshPlugins: () => void;
   onReloadPlugins: () => void;
   mcp: MCPCatalogControls;

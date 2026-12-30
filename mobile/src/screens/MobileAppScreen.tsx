@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BackHandler, Platform, type ScrollView } from "react-native";
+import { BackHandler, Platform, View, type ScrollView } from "react-native";
 
 import { ActionBar } from "../components/layout/ActionBar";
 import { AppHeader, describeConnection } from "../components/layout/AppHeader";
@@ -7,6 +7,7 @@ import { HeaderIconButton, ScreenHeader } from "../components/layout/ScreenHeade
 import { ChatWallpaperLayer } from "../components/chat/ChatWallpaperLayer";
 import { KnowledgeCitationContext, KnowledgeCitationModal } from "../components/knowledge/KnowledgeCitation";
 import { ConfirmModal } from "../components/common/ConfirmModal";
+import { OverlayPortalHost, OverlayPortalProvider } from "../components/common/OverlayPortal";
 import { ResponsiveFormModal } from "../components/common/ResponsiveFormModal";
 import { PermissionSheet } from "../components/permissions/PermissionSheet";
 import { SessionRenameEditor } from "../components/session/SessionRenameEditor";
@@ -58,6 +59,7 @@ import { useSessionRename } from "../hooks/useSessionRename";
 import { useSessionSettingsActions } from "../hooks/useSessionSettingsActions";
 import { useSessionGenerationState } from "../hooks/useSessionGenerationState";
 import { useSkillState } from "../hooks/useSkillState";
+import { useSkillActions } from "../hooks/useSkillActions";
 import { useSubagentActions } from "../hooks/useSubagentActions";
 import { useSubagentInspection } from "../hooks/useSubagentInspection";
 import { useSubagentState } from "../hooks/useSubagentState";
@@ -65,6 +67,10 @@ import { useIntentSettings } from "../hooks/useIntentSettings";
 import { useMCPState } from "../hooks/useMCPState";
 import { useMCPTrust } from "../hooks/useMCPTrust";
 import { SubagentInspectionModal } from "../components/subagents/SubagentInspectionModal";
+import { ModelPickerSheet } from "../components/session/ModelPickerSheet";
+import { PermissionModePickerSheet } from "../components/session/PermissionModePickerSheet";
+import { ReasoningLevelPickerSheet } from "../components/session/ReasoningLevelPickerSheet";
+import { SubagentExecutionSheet } from "../components/subagents/SubagentExecutionSheet";
 import { IntentTraceDetailContext } from "../components/chat/IntentTraceCard";
 import { MobileMainContent } from "./MobileMainContent";
 import { MobileScreenShell } from "./MobileScreenShell";
@@ -74,7 +80,7 @@ import { newRequestID } from "../utils/ids";
 import { formatBytes } from "../utils/format";
 import { activityToMotionSlot } from "../utils/motionRegistry";
 import { describeSessionContext, formatContextUsage } from "../utils/sessionContext";
-import { modelDisplayName, permissionLabel } from "../utils/session";
+import { modelDisplayName, normalizePermission, permissionLabel } from "../utils/session";
 import { baseName, dirName, toolTarget } from "../utils/toolDisplay";
 
 export function MobileAppScreen() {
@@ -326,6 +332,18 @@ function PairedWorkspace({
   const [drawerVisible, setDrawerVisible] = useState(false);
   // 新版布局的页面级状态：会话设置弹层、对话是否滚动（顶栏分隔线）、权限确认是否收起、设置详情页、文件预览
   const [sessionSheetVisible, setSessionSheetVisible] = useState(false);
+  const [modelPickerVisible, setModelPickerVisible] = useState(false);
+  const [permissionModePickerVisible, setPermissionModePickerVisible] = useState(false);
+  const [reasoningPickerVisible, setReasoningPickerVisible] = useState(false);
+  useEffect(() => {
+    if (viewMode !== "chat") {
+      setModelPickerVisible(false);
+      setPermissionModePickerVisible(false);
+      setReasoningPickerVisible(false);
+    }
+  }, [viewMode]);
+  const [subagentExecutionVisible, setSubagentExecutionVisible] = useState(false);
+  useEffect(() => { setSubagentExecutionVisible(false); }, [sessionID]);
   const [sessionSheetContextFirst, setSessionSheetContextFirst] = useState(false);
   const [chatScrolled, setChatScrolled] = useState(false);
   const [chatNearHeader, setChatNearHeader] = useState(false);
@@ -454,6 +472,7 @@ function PairedWorkspace({
     closeDetail: closeMCPDetail,
     detail: mcpDetail,
     inventory: mcpInventory,
+    management: mcpManagement,
     loadMoreDetail: loadMoreMCPDetail,
     observeSessionPolicy: observeMCPPolicy,
     openDetail: openMCPDetail,
@@ -462,6 +481,11 @@ function PairedWorkspace({
     reloading: mcpReloading,
     reloadMessage: mcpMessage,
     refresh: requestMCPInventory,
+    refreshManaged: refreshManagedMCP,
+    testManaged: testManagedMCP,
+    saveManaged: saveManagedMCP,
+    setManagedEnabled: setManagedMCPEnabled,
+    deleteManaged: deleteManagedMCP,
     reload: reloadMCP,
     handleDisconnect: disconnectMCP,
     handleMessage: handleMCPMessage,
@@ -640,6 +664,7 @@ function PairedWorkspace({
     requestPlugins,
     reloadPlugins,
     reloadSkills,
+    manageSkill,
     requestDeletedSessions,
     requestSkills,
     requestSessionHistoryFull,
@@ -668,6 +693,12 @@ function PairedWorkspace({
     sessionIDRef,
     startPending,
     stopPending,
+  });
+  const { deleteSkill, importing: skillImporting, importSkill } = useSkillActions({
+    clientToken,
+    manageSkill,
+    relayScopeRef,
+    setMessage: setSkillMessage,
   });
   const getRenameScope = useCallback(() => {
     const scope = relayScopeRef.current;
@@ -818,6 +849,7 @@ function PairedWorkspace({
     setContextWindowK,
     setGenerationSettings,
     setPermissionMode,
+    setReasoningLevel,
     setStyleInstruction,
   } = useSessionSettingsActions({
     activeRequestIDRef,
@@ -1070,6 +1102,7 @@ function PairedWorkspace({
     applySessionSettings,
     applySessionGenerationPreferences,
     applySessionGenerationError: setSessionGenerationError,
+    setSkillMessage,
     clearSessionPendingRequest,
     markUserMessageQueued,
     markUserMessageDelivered,
@@ -1125,6 +1158,7 @@ function PairedWorkspace({
       if (id && id !== selected && chat.pendingRequestID) requestAgentRuns(id);
     }
     requestIntentConfig();
+    imageModelActions.refresh();
     requestCatalog();
     requestProfiles();
     requestAIMemories();
@@ -1135,7 +1169,7 @@ function PairedWorkspace({
     if (inspectedTaskID) {
       refreshInspection();
     }
-  }, [getSessionChats, inspectedTaskID, refreshInspection, refreshRemoteState, requestAIMemories, requestAIMemoryCandidates, requestAIMemoryDreamRuns, requestAIMemoryExtractionJobs, requestAgentRuns, requestCatalog, requestIntentConfig, requestProfiles, requestSessionHistory, requestSubagentDefinitions, sessionIDRef]);
+  }, [getSessionChats, imageModelActions.refresh, inspectedTaskID, refreshInspection, refreshRemoteState, requestAIMemories, requestAIMemoryCandidates, requestAIMemoryDreamRuns, requestAIMemoryExtractionJobs, requestAgentRuns, requestCatalog, requestIntentConfig, requestProfiles, requestSessionHistory, requestSubagentDefinitions, sessionIDRef]);
 
   const handleConnected = useCallback(() => {
     syncPreviewConnection();
@@ -1437,7 +1471,11 @@ function PairedWorkspace({
         onOpenContext={openContextSheet}
         onOpenMenu={() => setDrawerVisible(true)}
         onOpenSession={openSessionSheet}
+        onOpenSubagents={() => { setSubagentExecutionVisible(true); requestSubagentTasks(sessionID); }}
+        subagentCount={subagentTasks.length}
+        subagentRunningCount={runningSubagentCount}
         planMode={planMode}
+        scrolled={chatScrolled}
         status={status}
         title={activeSession?.title?.trim() || "新对话"}
         topInset={topSafePadding}
@@ -1490,6 +1528,10 @@ function PairedWorkspace({
   }
 
   let dock: ReactNode = null;
+  const activeReasoningLevels = activeModel?.capabilities?.reasoning_levels || [];
+  const activeReasoningLevel = generationPreferences
+    ? generationPreferences.session_overrides.reasoning_level ?? generationPreferences.effective.reasoning_level ?? ""
+    : activeSession?.reasoning_level || "";
   if (viewMode === "chat") {
     dock = (
       <BottomDock
@@ -1507,7 +1549,10 @@ function PairedWorkspace({
             chatScrollRef.current?.scrollToEnd({ animated: true });
           });
         }}
+        onOpenModelPicker={() => setModelPickerVisible(true)}
         onOpenPermission={() => setMinimizedPermissionID("")}
+        onOpenPermissionMode={() => setPermissionModePickerVisible(true)}
+        onOpenReasoningPicker={() => setReasoningPickerVisible(true)}
         onOpenSession={openSessionSheet}
         onPause={pauseSession}
         onRemoveAttachedFile={removeAttachedFile}
@@ -1518,9 +1563,14 @@ function PairedWorkspace({
         pendingPause={currentPauseBusy}
         pendingSend={Boolean(currentChat.pendingRequestID) || pendingActions.settings}
         pendingUpload={pendingActions.upload}
+        permissionMode={normalizePermission(activeSession?.permission_mode)}
+        permissionModeDisabled={!sessionID || !connected || pendingActions.settings}
         permissionSummary={pendingPermission && !permissionSheetVisible ? toolTarget(pendingPermission.name, pendingPermission.arguments) : undefined}
         planMode={planMode}
         planPending={pendingActions.settings || !sessionID}
+        reasoningDisabled={!sessionID || !connected || pendingActions.generation}
+        reasoningLevel={activeReasoningLevel}
+        reasoningLevels={activeReasoningLevels}
         viewMode={viewMode}
       />
     );
@@ -1567,26 +1617,37 @@ function PairedWorkspace({
     );
   }
 
+  const screenScrollKey = viewMode === "settings"
+    ? `settings:${settingsSection ?? "home"}:${mcpDetailNavKey}`
+    : viewMode === "files"
+      ? `files:${filePreviewOpen ? "preview" : "list"}`
+      : viewMode;
+
   return (
-    <MobileScreenShell
-      backgroundLayer={
-        viewMode === "chat" ? (
-          <ChatWallpaperLayer active={!drawerVisible && !sessionSheetVisible} />
-        ) : undefined
-      }
-      bottomDock={dock}
-      bottomSafePadding={dock ? 0 : bottomSafePadding}
-      floatingHeader={viewMode === "chat"}
-      header={header}
-      scrollEnabled={viewMode !== "chat" && viewMode !== "changeDetail"}
-      scrollKey={mcpDetailNavKey}
-    >
-      <AssetPreviewConnectionContext value={previewConnection}>
+    <AssetPreviewConnectionContext value={previewConnection}>
       <IntentTraceDetailContext value={{
         details: intentTraceDetails, errors: intentTraceDetailErrors,
         loadingID: intentTraceDetailLoadingID, request: requestIntentTraceDetail,
       }}>
       <KnowledgeCitationContext value={readCitation}>
+      <OverlayPortalProvider>
+        <View style={{ flex: 1 }}>
+          <MobileScreenShell
+            backgroundLayer={
+              viewMode === "chat" ? (
+                <ChatWallpaperLayer active={!drawerVisible && !sessionSheetVisible} />
+              ) : undefined
+            }
+            bottomDock={dock}
+            bottomSafePadding={dock ? 0 : bottomSafePadding}
+            floatingHeader={false}
+            fullBleed={viewMode === "chat"}
+            header={header}
+            preserveScrollKeys={["settings:home:root"]}
+            resetPreservedTrigger={viewMode}
+            scrollEnabled={viewMode !== "chat" && viewMode !== "changeDetail"}
+            scrollKey={screenScrollKey}
+          >
       <MobileMainContent
         changes={{
           canOpenSelectedChangeFile,
@@ -1637,7 +1698,7 @@ function PairedWorkspace({
           runs: currentRuns,
           sessionID,
           subagentTasks,
-          topClearance: topSafePadding + 88,
+          topClearance: 12,
           workspaceChanges: changes,
         }}
         common={{
@@ -1801,6 +1862,7 @@ function PairedWorkspace({
           imageModelMessage: imageModelState.message,
           imageModelMessageError: imageModelState.messageError,
           imageModelTestResult: imageModelState.testResult,
+          imageModelLoaded: imageModelState.loaded,
           imageModelLoading: Boolean(pendingActions.imageModels),
           onRefreshImageModels: imageModelActions.refresh,
           onAddImageModel: imageModelActions.add,
@@ -1823,11 +1885,16 @@ function PairedWorkspace({
           onRefreshSessions: requestSessions,
           onRefreshSkills: requestSkills,
           onReloadSkills: reloadSkills,
+          onImportSkill: importSkill,
+          onDeleteSkill: deleteSkill,
+          skillImporting,
           onRefreshPlugins: requestPlugins,
           onReloadPlugins: reloadPlugins,
           mcp: {
-            detail: visibleMCPDetail, inventory: mcpInventory, loadMoreDetail: loadMoreMCPDetail,
+            detail: visibleMCPDetail, inventory: mcpInventory, management: mcpManagement, loadMoreDetail: loadMoreMCPDetail,
             openDetail: openMCPDetail, openTool: openMCPTool, refresh: requestMCPInventory,
+            refreshManaged: refreshManagedMCP, testManaged: testManagedMCP, saveManaged: saveManagedMCP,
+            setManagedEnabled: setManagedMCPEnabled, deleteManaged: deleteManagedMCP,
             reload: reloadMCP, reloading: mcpReloading, reloadMessage: mcpMessage, retryDetail: retryMCPDetail,
             trust: mcpTrust,
           },
@@ -1871,8 +1938,19 @@ function PairedWorkspace({
         }}
       />
 
-      </KnowledgeCitationContext>
-      </IntentTraceDetailContext>
+      <SubagentExecutionSheet
+        sessionID={sessionID}
+        tasks={subagentTasks}
+        events={subagentEvents}
+        visible={subagentExecutionVisible}
+        refreshing={pendingActions.subagents}
+        onDismiss={() => setSubagentExecutionVisible(false)}
+        onInspect={(taskID) => {
+          setSubagentExecutionVisible(false);
+          setTimeout(() => openInspection(taskID), 220);
+        }}
+        onRefresh={() => requestSubagentTasks(sessionID)}
+      />
 
       {/* 2.0 子代理只读实时查看面板（不调用 LoadSession，不改变主会话 ID） */}
       <SubagentInspectionModal
@@ -1896,7 +1974,6 @@ function PairedWorkspace({
         taskEvents={inspectionTaskEvents}
         visible={inspectionVisible}
       />
-      </AssetPreviewConnectionContext>
 
       {/* 全局侧栏：新对话、文件、变更、知识库、按日期分组的会话、设置、回收站 */}
       <SideDrawer
@@ -2000,6 +2077,40 @@ function PairedWorkspace({
       </ResponsiveFormModal>
 
       {/* 会话设置：模型、对话/规划、工具权限、上下文 */}
+      <ModelPickerSheet
+        connected={connected}
+        currentModelID={currentModelID}
+        models={models}
+        onClose={() => setModelPickerVisible(false)}
+        onOpenSettings={() => {
+          setModelPickerVisible(false);
+          setSettingsSection("model");
+          setViewMode("settings");
+        }}
+        onSelectModel={(id) => {
+          if (id !== currentModelID) switchModel(id);
+        }}
+        pendingModels={pendingActions.models}
+        visible={modelPickerVisible}
+      />
+
+      <PermissionModePickerSheet
+        disabled={!sessionID || !connected || pendingActions.settings}
+        onClose={() => setPermissionModePickerVisible(false)}
+        onSelect={setPermissionMode}
+        value={normalizePermission(activeSession?.permission_mode)}
+        visible={permissionModePickerVisible}
+      />
+
+      <ReasoningLevelPickerSheet
+        disabled={!sessionID || !connected || pendingActions.generation}
+        levels={activeReasoningLevels}
+        onClose={() => setReasoningPickerVisible(false)}
+        onSelect={setReasoningLevel}
+        value={activeReasoningLevel}
+        visible={reasoningPickerVisible}
+      />
+
       <SessionSheet
         activeSession={activeSession}
         connected={connected}
@@ -2041,7 +2152,13 @@ function PairedWorkspace({
         onClose={closeCitation}
         onError={addRelayErrorMessage}
       />
-    </MobileScreenShell>
+          </MobileScreenShell>
+          <OverlayPortalHost />
+        </View>
+      </OverlayPortalProvider>
+      </KnowledgeCitationContext>
+      </IntentTraceDetailContext>
+    </AssetPreviewConnectionContext>
   );
 }
 

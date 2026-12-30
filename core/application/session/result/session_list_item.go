@@ -15,6 +15,7 @@ type SessionListItem struct {
 	AgentMode      string
 	PermissionMode string
 	ContextWindowK int
+	ReasoningLevel string
 	Usage          *TokenUsage
 	LastUsage      *TokenUsage
 	CurrentPlan    *agentplan.Plan

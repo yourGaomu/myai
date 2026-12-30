@@ -35,3 +35,10 @@
 /mobile/*.html
 /mobile/*.log
 !/mobile/plugins/
+
+# Keep local credentials, recovery data, and the separate tablet app out of mobile builds.
+/.env
+/.env.*
+/.audit-permission-recovery/
+/tabilepie/
+/the_baseLIne/

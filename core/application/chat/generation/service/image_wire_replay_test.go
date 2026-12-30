@@ -96,7 +96,9 @@ func TestToolImageWirePrefixSurvivesTranscriptReload(t *testing.T) {
 			if got := (contextservice.QueryService{Contexts: contextservice.SnapshotService{}}).Info(t.Context(), reloaded).RequestContext; !reflect.DeepEqual(got, result.Message.RequestContext) {
 				t.Fatalf("reopened context = %+v, want %+v", got, result.Message.RequestContext)
 			}
-			reloaded.AppendMessages(imageMessage("explain it again", photo))
+			// A later user turn refers to the earlier upload without attaching it
+			// again. The successful prior sample's receipt should replay its image.
+			reloaded.AddUserTurn("", "explain the same image again")
 			run(reloaded)
 			if len(requests) != 3 {
 				t.Fatalf("got %d requests, want 3", len(requests))
@@ -104,6 +106,13 @@ func TestToolImageWirePrefixSurvivesTranscriptReload(t *testing.T) {
 			before, after := requests[1], requests[2]
 			if len(after.Messages) < len(before.Messages) || !reflect.DeepEqual(after.Messages[:len(before.Messages)], before.Messages) || !reflect.DeepEqual(before.Tools, after.Tools) {
 				t.Fatal("reloaded request did not preserve the raw message prefix and tool definitions")
+			}
+			var followupPayload strings.Builder
+			for _, body := range after.Messages {
+				followupPayload.Write(body)
+			}
+			if !strings.Contains(followupPayload.String(), base64.StdEncoding.EncodeToString(photo.Data)) {
+				t.Fatal("a follow-up turn could not reuse the image attached in the earlier turn")
 			}
 			last := string(before.Messages[len(before.Messages)-1])
 			if !strings.Contains(last, "Image from read_asset") || !strings.Contains(last, base64.StdEncoding.EncodeToString(photo.Data)) || !strings.Contains(string(before.Messages[len(before.Messages)-2]), `"tool_call_id":"missing"`) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
-import type { IntentTracePayload, AgentRunListResultPayload, AssetListResultPayload, ErrorPayload, RelayMessage, SessionListResultPayload } from "../protocol";
+import type { IntentTracePayload, AgentRunListResultPayload, AssetListResultPayload, ErrorPayload, RelayMessage, SessionListResultPayload, SkillManagePayload } from "../protocol";
 import type { PendingAction, RelayScope } from "../types/app";
 import type { ChatItem } from "../types/chat";
 import { newRequestID } from "../utils/ids";
@@ -213,6 +213,20 @@ export function useRemoteRequests({
     return true;
   }, [clearSkills, clientToken, sendEnvelope, startPending, stopPending]);
 
+  const manageSkill = useCallback((payload: SkillManagePayload) => {
+    if (!clientToken) {
+      clearSkills();
+      stopPending("skills");
+      return false;
+    }
+    startPending("skills");
+    if (!sendEnvelope("skill_manage", { request_id: newRequestID(), payload })) {
+      stopPending("skills");
+      return false;
+    }
+    return true;
+  }, [clearSkills, clientToken, sendEnvelope, startPending, stopPending]);
+
   const requestPlugins = useCallback(() => {
     if (!clientToken) {
       clearPlugins();
@@ -353,6 +367,7 @@ export function useRemoteRequests({
     handleSessionHistoryMessage,
     resetRemoteQueries,
     reloadSkills,
+    manageSkill,
     refreshRemoteState,
     requestAssets,
     requestAgentRuns,

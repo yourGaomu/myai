@@ -28,12 +28,11 @@ const (
 // turnImages holds bounded, lazy state for one Run only. It is never stored in
 // a session, snapshot, or execution context (which may reach hooks/subagents).
 type turnImages struct {
-	reads        map[string]map[string]string // assigned result message ID -> trusted call ID -> asset ID
-	projected    []domainmessage.ImageReceipt
-	replayReads  bool
-	assets       map[string]*resolvedImage
-	downloaded   int
-	downloadSize int
+	reads       map[string]map[string]string // assigned result message ID -> trusted call ID -> asset ID
+	projected   []domainmessage.ImageReceipt
+	replayReads bool
+	assets      map[string]*resolvedImage
+	downloaded  int
 	// A run started by new synthetic input can reuse completed history, but
 	// must not resurrect an unfinished image turn in front of that input.
 	resumingSyntheticInput bool
@@ -264,7 +263,7 @@ func selectedUserAttachments(messages, transcript []domainmessage.Message, resum
 	return recent, older, limited
 }
 
-func (s AgentLoopService) addRequestImages(ctx context.Context, sessionID string, model modelport.ChatModelPort, turn *turnImages, snapshot contextmgr.Snapshot, transcript []domainmessage.Message, budget contextmgr.RequestBudget, request *modelport.GenerateRequest) (int, error) {
+func (s AgentLoopService) addRequestImages(ctx context.Context, sessionID, parentSessionID string, model modelport.ChatModelPort, turn *turnImages, snapshot contextmgr.Snapshot, transcript []domainmessage.Message, budget contextmgr.RequestBudget, request *modelport.GenerateRequest) (int, error) {
 	turn.projected = nil
 	candidates, limited := turn.imageCandidates(snapshot.Messages, transcript)
 	if len(candidates) == 0 && !limited {
@@ -298,7 +297,7 @@ func (s AgentLoopService) addRequestImages(ctx context.Context, sessionID string
 			break
 		}
 		seen[candidate.id] = true
-		asset := s.lookupImageAsset(ctx, sessionID, candidate.id, turn)
+		asset := s.lookupImageAsset(ctx, sessionID, parentSessionID, candidate.id, turn)
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
@@ -351,7 +350,7 @@ func (s AgentLoopService) addRequestImages(ctx context.Context, sessionID string
 	return imageTokens, nil
 }
 
-func (s AgentLoopService) lookupImageAsset(ctx context.Context, sessionID, id string, turn *turnImages) *resolvedImage {
+func (s AgentLoopService) lookupImageAsset(ctx context.Context, sessionID, parentSessionID, id string, turn *turnImages) *resolvedImage {
 	if item := turn.assets[id]; item != nil {
 		return item
 	}
@@ -369,6 +368,13 @@ func (s AgentLoopService) lookupImageAsset(ctx context.Context, sessionID, id st
 	}
 	turn.assets[id] = item
 	asset, err := s.LookupSessionAsset(ctx, sessionID, id)
+	if errors.Is(err, files.ErrSessionAssetUnavailable) && parentSessionID != "" && parentSessionID != sessionID {
+		if ctx.Err() != nil {
+			item.problem = "could not read the attached image; try reattaching it"
+			return item
+		}
+		asset, err = s.LookupSessionAsset(ctx, parentSessionID, id)
+	}
 	if err != nil || asset.AssetID != id || asset.Size <= 0 {
 		item.problem = "the attachment is unavailable in this session; try reattaching it"
 		return item
@@ -382,16 +388,15 @@ func (s AgentLoopService) loadImage(ctx context.Context, turn *turnImages, item 
 		return
 	}
 	asset := item.asset
-	if asset.Size > modelport.MaxInputImageBytes {
-		item.problem = "the image exceeds the 5 MiB limit; try a smaller JPEG or PNG"
+	if asset.Size > imageasset.MaxSourceBytes {
+		item.problem = fmt.Sprintf("the image exceeds the %d MiB image processing limit; use a smaller JPEG or PNG", imageasset.MaxSourceBytes/(1024*1024))
 		return
 	}
-	if turn.downloaded >= modelport.MaxInputImages || asset.Size > int64(modelport.MaxTotalInputImageBytes-turn.downloadSize) {
-		item.problem = "the turn reached its image count or total byte limit; try fewer or smaller images"
+	if turn.downloaded >= modelport.MaxInputImages {
+		item.problem = "the turn reached its 10-image limit; send fewer images"
 		return
 	}
 	turn.downloaded++
-	turn.downloadSize += int(asset.Size)
 	object, err := s.AssetFiles.Download(ctx, files.DownloadRequest{AssetID: asset.AssetID, MaxBytes: asset.Size})
 	if err != nil {
 		item.problem = "could not read the attached image; try reattaching it"

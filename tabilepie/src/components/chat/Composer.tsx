@@ -50,7 +50,7 @@ export function Composer(props: Props) {
   const [attachOpen, setAttachOpen] = useState(false);
   const busy = pendingSend || canPause || pendingPause;
   const showStop = canPause || pendingPause;
-  const ready = !busy && (messageInput.trim() !== "" || attachedFiles.length > 0);
+  const ready = !busy && !pendingUpload && (messageInput.trim() !== "" || attachedFiles.length > 0);
   const sendScale = useRef(new Animated.Value(1)).current;
   const prevReadyRef = useRef(ready);
 

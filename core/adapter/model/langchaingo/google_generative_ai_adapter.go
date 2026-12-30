@@ -41,13 +41,15 @@ func createGoogleGenerativeAIModel(config modelport.CreationConfig, base http.Ro
 	if err != nil {
 		return nil, err
 	}
+	capabilities := domainmodel.NormalizeCapabilities(config.Capabilities, GoogleGenerativeAIAdapter{}.Protocol())
 	model := &geminiModel{
 		name: config.ModelName, endpoint: strings.TrimRight(endpoint, "/"),
-		client: &http.Client{Transport: modelTransport{base: transport}},
+		client:       &http.Client{Transport: modelTransport{base: transport}},
+		capabilities: capabilities,
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true,
-		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, GoogleGenerativeAIAdapter{}.Protocol()),
+		ModelCapabilities: capabilities,
 		ImageInputFormat:  corellm.ImageInputFormatBinary,
 	}, nil
 }

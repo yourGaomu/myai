@@ -143,3 +143,92 @@ export function intentTraceErrorLabel(status?: string, errorCode?: string, respo
   if (status === "http_error") return errorLabels.request_failed;
   return "这次判断没有完成，请检查 Jev 服务配置后重试。";
 }
+
+export type AutoPlanOverviewItem = {
+  label: string;
+  value: string;
+};
+
+export function shortIntentStrategyLabel(strategy?: string): string {
+  switch (strategy) {
+    case "jev":
+      return "Jev";
+    case "off":
+      return "关闭";
+    default:
+      return "系统内置";
+  }
+}
+
+export function buildAutoPlanOverviewItems(
+  config: {
+    strategy?: string;
+    model?: string;
+    has_api_key?: boolean;
+    plan_confidence?: number;
+    execute_confidence?: number;
+  },
+  selectedStrategy?: string,
+): AutoPlanOverviewItem[] {
+  const items: AutoPlanOverviewItem[] = [
+    { label: "策略", value: shortIntentStrategyLabel(config.strategy) },
+  ];
+  if (selectedStrategy === "jev" || config.strategy === "jev") {
+    items.push(
+      { label: "模型", value: config.model?.trim() || "jev-latest" },
+      { label: "密钥", value: config.has_api_key ? "已配置" : "未配置" },
+      {
+        label: "阈值",
+        value: `${config.plan_confidence ?? 0.55} / ${config.execute_confidence ?? 0.85}`,
+      },
+    );
+  }
+  return items;
+}
+
+export function formatReadableBaseURL(value?: string): string {
+  const raw = (value || "").trim();
+  if (!raw) {
+    return "-";
+  }
+  try {
+    const parsed = new URL(raw);
+    const origin = `${parsed.protocol}//${parsed.host}`;
+    const pathname = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+    if (!pathname) {
+      return origin;
+    }
+    const combined = `${origin}${pathname}`;
+    if (combined.length <= 44) {
+      return combined;
+    }
+    const segments = pathname.split("/").filter(Boolean);
+    const lastSegment = segments[segments.length - 1] || "";
+    return lastSegment ? `${origin}/…/${lastSegment}` : origin;
+  } catch {
+    return raw.length <= 40 ? raw : `${raw.slice(0, 24)}…${raw.slice(-12)}`;
+  }
+}
+
+export function formatReadableID(value?: string): string {
+  const raw = (value || "").trim();
+  if (!raw) {
+    return "-";
+  }
+  if (raw === "无" || raw === "-") {
+    return raw;
+  }
+  return raw.length <= 18 ? raw : `${raw.slice(0, 8)}…${raw.slice(-6)}`;
+}
+
+export function formatRawJsonPayload(raw?: string): string {
+  const text = (raw || "").trim();
+  if (!text) {
+    return "";
+  }
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}

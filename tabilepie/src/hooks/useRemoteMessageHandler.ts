@@ -57,6 +57,7 @@ import type {
   SessionSettingsResultPayload,
   SessionPauseResultPayload,
   SkillListResultPayload,
+  SkillManageResultPayload,
   SubagentDefinitionListResultPayload,
   SubagentDefinitionMutationResultPayload,
   SubagentTaskDetailResultPayload,
@@ -169,6 +170,7 @@ type Args = {
   applySessionSettings: (payload?: SessionSettingsResultPayload, sessionID?: string) => void;
   applySessionGenerationPreferences: (payload?: SessionGenerationResultPayload) => void;
   applySessionGenerationError: (message: string) => void;
+  setSkillMessage: (message: string) => void;
   applySkillList: (payload?: SkillListResultPayload) => void;
   applyPluginList: (payload?: PluginListResultPayload | PluginMutationResultPayload) => void;
   applySubagentDefinitionList: (payload?: SubagentDefinitionListResultPayload) => void;
@@ -326,6 +328,7 @@ export function useRemoteMessageHandler({
   applySessionSettings,
   applySessionGenerationPreferences,
   applySessionGenerationError,
+  setSkillMessage,
   applySkillList,
   applyPluginList,
   applySubagentDefinitionList,
@@ -1094,8 +1097,9 @@ export function useRemoteMessageHandler({
           break;
         case "skill_list_result":
         case "skill_reload_result":
+        case "skill_manage_result":
           stopPending("skills");
-          applySkillList(message.payload as SkillListResultPayload | undefined);
+          applySkillList(message.payload as SkillListResultPayload | SkillManageResultPayload | undefined);
           break;
         case "plugin_list_result":
         case "plugin_reload_result":
@@ -1238,6 +1242,11 @@ export function useRemoteMessageHandler({
           const requestID = message.request_id;
           const type = payload.request_type;
           if (type === "heartbeat") break;
+          if (type?.startsWith("skill_")) {
+            stopPending("skills");
+            setSkillMessage(payload.message || "Skill 操作失败，请检查 Agent 后重试。");
+            break;
+          }
           const sessionID = resolveChatSessionID(message, requestSessionMapRef, sessionIDRef);
           if (type === "permission_result" || type === "user_question_answer") {
             if (type === "user_question_answer") {
@@ -1368,6 +1377,7 @@ export function useRemoteMessageHandler({
       applySessionSettings,
       applySessionGenerationPreferences,
       applySessionGenerationError,
+      setSkillMessage,
       applySkillList,
       applyPluginList,
       applySubagentDefinitionList,

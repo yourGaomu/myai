@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -71,7 +72,7 @@ func (t *ReadAssetTool) Schema() any {
 			},
 			"max_bytes": map[string]any{
 				"type":        "integer",
-				"description": "Maximum bytes to download. Defaults to 10MB and is capped by the files service.",
+				"description": "Maximum bytes to download for text files. Defaults to 10 MiB and is capped by the files service; images return a reference and are checked against the image processing limit instead.",
 			},
 			"max_chars": map[string]any{
 				"type":        "integer",
@@ -108,7 +109,7 @@ func (t *ReadAssetTool) CallWithImageAssetID(ctx context.Context, args json.RawM
 		if !ok || strings.TrimSpace(execution.SessionID) == "" || t.lookup == nil {
 			return tooldef.ToolOutput{}, "", files.ErrSessionAssetUnavailable
 		}
-		authorized, err = t.lookup(ctx, execution.SessionID, input.AssetID)
+		authorized, err = lookupExecutionSessionAsset(ctx, t.lookup, execution.SessionID, input.AssetID)
 		if ctx.Err() != nil {
 			return tooldef.ToolOutput{}, "", ctx.Err()
 		}
@@ -116,7 +117,7 @@ func (t *ReadAssetTool) CallWithImageAssetID(ctx context.Context, args json.RawM
 			return tooldef.ToolOutput{}, "", files.ErrSessionAssetUnavailable
 		}
 		if imageasset.LooksLikeImage(authorized.FileName, authorized.ContentType) {
-			return t.readAssetImageReference(authorized, authorized.Size > input.MaxBytes)
+			return t.readAssetImageReference(authorized, authorized.Size > imageasset.MaxSourceBytes)
 		}
 	}
 
@@ -165,7 +166,7 @@ func (t *ReadAssetTool) CallWithImageAssetID(ctx context.Context, args json.RawM
 func (t *ReadAssetTool) readAssetImageReference(asset files.Asset, truncated bool) (tooldef.ToolOutput, tooldef.ImageAssetID, error) {
 	message := "This result contains only an image reference. If image content is supplied separately, use it for visual details."
 	if truncated {
-		message = "Image content was not provided: the attachment exceeds max_bytes. Try a smaller JPEG or PNG."
+		message = fmt.Sprintf("Image content was not provided: the attachment exceeds the %d MiB image processing size limit. Try a smaller JPEG or PNG.", imageasset.MaxSourceBytes/(1024*1024))
 	}
 	output, err := formatReadAssetResult(asset, documentparser.Result{
 		Kind: "image", Message: message, Truncated: truncated,

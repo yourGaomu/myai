@@ -1,10 +1,16 @@
-import { useEffect, useRef } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import type { ContextInfo, ModelSummary, SessionSummary } from "../../protocol";
 import type { SessionAgentMode, SessionPermissionMode } from "../../types/app";
-import { modelDisplayName, modelProviderLabel, normalizePermission } from "../../utils/session";
+import {
+  duplicateModelDisplayNames,
+  modelDisambiguator,
+  modelDisplayName,
+  modelProviderLabel,
+  normalizePermission,
+} from "../../utils/session";
 import { describeSessionContext, formatContextUsage } from "../../utils/sessionContext";
 import { fontFamily, font, radius, weight } from "../../constants/theme";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemeProvider";
@@ -64,6 +70,25 @@ export function SessionSheet(props: Props) {
   const mode: SessionAgentMode = activeSession?.agent_mode === "plan" ? "plan" : "chat";
   const permission = normalizePermission(activeSession?.permission_mode);
   const models = props.models.filter((model) => model.enabled !== false);
+  const [modelQuery, setModelQuery] = useState("");
+  const duplicatedNames = useMemo(() => duplicateModelDisplayNames(models), [models]);
+  const filteredModels = useMemo(() => {
+    const q = modelQuery.trim().toLowerCase();
+    if (!q) return models;
+    return models.filter((model) =>
+      [
+        modelDisplayName(model),
+        model.id,
+        model.provider || "",
+        model.model_name || "",
+        model.base_url || "",
+        modelProviderLabel(model),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [modelQuery, models]);
   const { sample, categories, used, window, snapshotUsed, snapshotWindow } = describeSessionContext(context, activeSession?.context_window_k);
   const ratio = window && used !== undefined ? Math.min(1, used / window) : 0;
   const settingsDisabled = !hasSession || !props.connected || props.pendingSettings;
@@ -75,6 +100,9 @@ export function SessionSheet(props: Props) {
     if (visible && connected && hasSession) {
       requestsRef.current.context();
       requestsRef.current.usage();
+    }
+    if (!visible) {
+      setModelQuery("");
     }
   }, [connected, sessionID, visible]);
 
@@ -168,11 +196,42 @@ export function SessionSheet(props: Props) {
       {props.contextFirst ? contextDetails : null}
 
       <Text style={styles.label}>模型</Text>
+      {models.length > 6 ? (
+        <View style={styles.modelSearch}>
+          <Feather color={palette.ink3} name="search" size={15} />
+          <TextInput
+            accessibilityLabel="搜索模型"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setModelQuery}
+            placeholder="搜索模型名称、配置 ID 或服务商…"
+            placeholderTextColor={palette.ink3}
+            style={styles.modelSearchInput}
+            value={modelQuery}
+          />
+          {modelQuery ? (
+            <Pressable accessibilityLabel="清空模型搜索" hitSlop={8} onPress={() => setModelQuery("")}>
+              <Feather color={palette.ink3} name="x" size={14} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       <View style={styles.group}>
         {models.length === 0 ? <Text style={styles.empty}>还没有可用模型，到「设置 › 模型」里添加</Text> : null}
-        {models.map((model, index) => {
+        {models.length > 0 && filteredModels.length === 0 ? <Text style={styles.empty}>没有匹配的模型</Text> : null}
+        {filteredModels.map((model, index) => {
           const checked = model.id === props.currentModelID;
-          const sub = [modelProviderLabel(model), model.is_default ? "默认" : ""].filter(Boolean).join(" · ");
+          const displayName = modelDisplayName(model);
+          const duplicated = duplicatedNames.has(displayName);
+          const disambiguator = modelDisambiguator(model, duplicated);
+          const providerText = model.is_route_group ? "路由组" : modelProviderLabel(model);
+          const sub = (
+            duplicated
+              ? [disambiguator, providerText, model.is_default ? "默认" : ""]
+              : [providerText, disambiguator, model.is_default ? "默认" : ""]
+          )
+            .filter(Boolean)
+            .join(" · ");
           return (
             <Pressable
               accessibilityRole="radio"
@@ -183,7 +242,10 @@ export function SessionSheet(props: Props) {
               style={({ pressed }) => [styles.radio, index > 0 && styles.radioDivider, pressed && styles.pressedRow]}
             >
               <View style={styles.radioText}>
-                <Text numberOfLines={1} style={styles.radioTitle}>{modelDisplayName(model)}</Text>
+                <View style={styles.radioTitleRow}>
+                  <Text numberOfLines={1} style={styles.radioTitle}>{displayName}</Text>
+                  {duplicated ? <Text numberOfLines={1} style={styles.idTag}>ID: {model.id}</Text> : null}
+                </View>
                 {sub ? <Text numberOfLines={1} style={styles.radioSub}>{sub}</Text> : null}
               </View>
               {checked ? (
@@ -254,12 +316,39 @@ const makeStyles = ({ palette }: AppTheme) =>
     offlineDot: { backgroundColor: palette.err, borderRadius: radius.pill, height: 7, width: 7 },
     offlineText: { color: palette.ink1, flex: 1, fontSize: font.label },
     label: { color: palette.ink3, fontSize: font.label - 0.5, fontWeight: weight.medium, marginBottom: 8, marginLeft: 2, marginTop: 16 },
+    modelSearch: {
+      alignItems: "center",
+      backgroundColor: palette.well,
+      borderColor: palette.hairlineStrong,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 8,
+      minHeight: 40,
+      paddingHorizontal: 11,
+    },
+    modelSearchInput: { color: palette.ink1, flex: 1, fontSize: font.label, paddingVertical: 6 },
     group: { backgroundColor: palette.well, borderRadius: radius.lg, overflow: "hidden" },
     empty: { color: palette.ink3, fontSize: font.label, padding: 14 },
     radio: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 52, paddingHorizontal: 14, paddingVertical: 6 },
     radioDivider: { borderTopColor: palette.hairline, borderTopWidth: 1 },
     radioText: { flex: 1, minWidth: 0 },
-    radioTitle: { color: palette.ink1, fontSize: font.body },
+    radioTitleRow: { alignItems: "center", flexDirection: "row", gap: 6, minWidth: 0 },
+    radioTitle: { color: palette.ink1, flexShrink: 1, fontSize: font.body },
+    idTag: {
+      backgroundColor: palette.surface1,
+      borderColor: palette.hairlineStrong,
+      borderRadius: radius.xs,
+      borderWidth: 1,
+      color: palette.ink2,
+      flexShrink: 0,
+      fontFamily: fontFamily.mono,
+      fontSize: font.micro,
+      overflow: "hidden",
+      paddingHorizontal: 5,
+      paddingVertical: 1,
+    },
     radioSub: { color: palette.ink3, fontSize: font.caption - 0.5, marginTop: 1 },
     permWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     permChip: {

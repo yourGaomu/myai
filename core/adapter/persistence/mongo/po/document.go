@@ -219,6 +219,7 @@ type GenerationSettingsDocument struct {
 	Temperature     *float64 `bson:"temperature,omitempty"`
 	TopP            *float64 `bson:"top_p,omitempty"`
 	MaxOutputTokens *int     `bson:"max_output_tokens,omitempty"`
+	ReasoningLevel  *string  `bson:"reasoning_level,omitempty"`
 }
 
 type RAGSettingsDocument struct {

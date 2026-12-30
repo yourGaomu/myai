@@ -124,6 +124,31 @@ export function useSessionSettingsActions({
     }
   }, [sendEnvelope, sessionID, startPending, stopPending]);
 
+  const setReasoningLevel = useCallback((level: string | null) => {
+    const targetSessionID = sessionID.trim();
+    if (!targetSessionID) {
+      return;
+    }
+
+    startPending("generation");
+    if (!sendEnvelope("session_generation_set", {
+      request_id: newRequestID(),
+      session_id: targetSessionID,
+      payload: {
+        session_id: targetSessionID,
+        preserve_numeric_overrides: true,
+        settings: {
+          temperature: null,
+          top_p: null,
+          max_output_tokens: null,
+          reasoning_level: level,
+        },
+      },
+    })) {
+      stopPending("generation");
+    }
+  }, [sendEnvelope, sessionID, startPending, stopPending]);
+
   const setStyleInstruction = useCallback((styleInstruction: string) => {
     const targetSessionID = sessionID.trim();
     if (!targetSessionID) {
@@ -186,6 +211,7 @@ export function useSessionSettingsActions({
     setContextWindowK,
     setGenerationSettings,
     setPermissionMode,
+    setReasoningLevel,
     setStyleInstruction,
   };
 }

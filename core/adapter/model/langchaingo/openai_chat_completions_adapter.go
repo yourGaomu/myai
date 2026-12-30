@@ -44,11 +44,14 @@ func createOpenAIChatModel(config modelport.CreationConfig, protocol domainmodel
 		openai.WithBaseURL(config.BaseURL),
 		openai.WithModel(config.ModelName),
 	}
+	capabilities := domainmodel.NormalizeCapabilities(config.Capabilities, protocol)
 	// The SDK already requests stream_options.include_usage for Chat Completions.
 	var transport http.RoundTripper = assistantReplayTransport{base: modelTransport{base: http.DefaultTransport, usage: chatCompletionsUsage}}
 	transport = generationSettingsTransport{
 		base: transport, legacyMaxTokens: protocol == domainmodel.ProtocolMistralChat,
 		promptCacheModel: officialOpenAIPromptCacheModel(config.BaseURL, protocol, config.ModelName),
+		protocol:         protocol,
+		capabilities:     capabilities,
 	}
 	if domainmodel.NormalizeAuthType(config.AuthType) == domainmodel.AuthTypeNone {
 		transport = stripAuthorizationTransport{base: transport}
@@ -61,7 +64,7 @@ func createOpenAIChatModel(config modelport.CreationConfig, protocol domainmodel
 	}
 	return &corellm.Model{
 		LlmModel: model, RequireStreamStopReason: true,
-		ModelCapabilities: domainmodel.NormalizeCapabilities(config.Capabilities, protocol),
+		ModelCapabilities: capabilities,
 		// Both adapters use the SDK's Chat Completions image_url wire format.
 		ChatCompletionsImages: protocol == domainmodel.ProtocolOpenAIChatCompletions || protocol == domainmodel.ProtocolMistralChat,
 	}, nil

@@ -106,6 +106,8 @@ export type MessageType =
   | "skill_list_result"
   | "skill_reload"
   | "skill_reload_result"
+  | "skill_manage"
+  | "skill_manage_result"
   | "plugin_list"
   | "plugin_list_result"
   | "plugin_reload"
@@ -119,6 +121,8 @@ export type MessageType =
   | "mcp_detail_result"
   | "mcp_reload"
   | "mcp_reload_result"
+  | "mcp_manage"
+  | "mcp_manage_result"
   | "mcp_trust"
   | "mcp_trust_result"
   | "background_turn_event"
@@ -664,6 +668,7 @@ export type SessionSummary = {
   agent_mode?: string;
   permission_mode?: string;
   context_window_k?: number;
+  reasoning_level?: string;
   usage?: TokenUsage;
   last_usage?: TokenUsage;
   current_plan?: Plan;
@@ -831,12 +836,14 @@ export type GenerationSettings = {
   temperature: number | null;
   top_p: number | null;
   max_output_tokens: number | null;
+  reasoning_level?: string | null;
 };
 
 export type ResolvedGenerationSettings = {
   temperature: number;
   top_p: number;
   max_output_tokens: number;
+  reasoning_level?: string;
 };
 
 export type SessionGenerationPreferences = {
@@ -854,6 +861,7 @@ export type SessionGenerationQueryPayload = {
 export type SessionGenerationSetPayload = {
   session_id?: string;
   settings: GenerationSettings;
+  preserve_numeric_overrides?: boolean;
 };
 
 export type SessionStyleSetPayload = {
@@ -1205,6 +1213,17 @@ export type SkillListResultPayload = {
   message?: string;
 };
 
+export type SkillManagePayload = {
+  action: "import" | "delete";
+  path?: string;
+  archive_base64?: string;
+  overwrite?: boolean;
+};
+
+export type SkillManageResultPayload = SkillListResultPayload & {
+  action: "import" | "delete";
+};
+
 export type PluginInfo = {
   id: string;
   name: string;
@@ -1288,6 +1307,38 @@ export type MCPReloadPayload = {};
 
 export type MCPReloadResultPayload = {
   reloaded: boolean;
+  message?: string;
+};
+
+export type MCPManageAction = "list" | "test" | "save" | "set_enabled" | "delete";
+export type MCPManagedServerInput = {
+  name: string;
+  url: string;
+  authentication: "none" | "bearer" | "header";
+  header_name?: string;
+  api_key?: string;
+  permission?: "read" | "write" | "execute";
+  enabled: boolean;
+};
+export type MCPManagePayload = {
+  action: MCPManageAction;
+  name?: string;
+  enabled?: boolean;
+  server?: MCPManagedServerInput;
+};
+export type MCPManagedServerSummary = {
+  name: string;
+  url: string;
+  enabled: boolean;
+  permission: "read" | "write" | "execute";
+  authentication: "none" | "bearer" | "header";
+  header_name?: string;
+  credential_configured: boolean;
+};
+export type MCPManageResultPayload = {
+  action: MCPManageAction;
+  servers?: MCPManagedServerSummary[];
+  tool_count?: number;
   message?: string;
 };
 

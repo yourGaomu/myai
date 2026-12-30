@@ -256,9 +256,12 @@ func (t *GenerateImageTool) loadReference(ctx context.Context, workspace, sessio
 		if t.lookup == nil || sessionID == "" {
 			return imageport.ReferenceImage{}, errors.New("session image assets are unavailable")
 		}
-		asset, err := t.lookup(ctx, sessionID, raw)
-		if err != nil || asset.AssetID != raw || asset.Size <= 0 || asset.Size > imageasset.MaxSourceBytes {
+		asset, err := lookupExecutionSessionAsset(ctx, t.lookup, sessionID, raw)
+		if err != nil || asset.AssetID != raw || asset.Size <= 0 {
 			return imageport.ReferenceImage{}, filesport.ErrSessionAssetUnavailable
+		}
+		if asset.Size > imageasset.MaxSourceBytes {
+			return imageport.ReferenceImage{}, fmt.Errorf("image exceeds the %d MiB image processing limit", imageasset.MaxSourceBytes/(1024*1024))
 		}
 		var data []byte
 		if strings.HasPrefix(raw, "ast_local_") {

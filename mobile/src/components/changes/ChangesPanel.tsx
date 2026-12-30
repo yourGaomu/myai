@@ -4,7 +4,7 @@ import { Feather } from "@expo/vector-icons";
 
 import type { ChangeEntry, HistoryCheckpoint } from "../../protocol";
 import type { ButtonFeedback } from "../../types/ui";
-import { changeLabel } from "../../utils/changes";
+import { changeLabel, formatChangesHint, localizeChangesMessage } from "../../utils/changes";
 import { formatDateTime, formatShortTime } from "../../utils/format";
 import { shortID } from "../../utils/ids";
 import { baseName, dirName } from "../../utils/toolDisplay";
@@ -56,7 +56,13 @@ export function ChangesPanel(props: Props) {
       {tab === "now" ? (
         <>
           <Text style={list.hint}>
-            {props.changesMessage || (props.changesClean || changes.length === 0 ? "工作区没有未提交的改动" : `${changes.length} 个文件 · 对比工作区基线`)}
+            {formatChangesHint({
+              changesClean: props.changesClean,
+              changesCount: changes.length,
+              changesMessage: props.changesMessage,
+              clientToken,
+              pendingChanges: props.pendingChanges,
+            })}
           </Text>
           {changes.length === 0 && props.pendingChanges ? <Loading /> : null}
           {changes.length === 0 && !props.pendingChanges && !clientToken ? <Text style={list.empty}>请先完成配对</Text> : null}
@@ -95,7 +101,11 @@ export function ChangesPanel(props: Props) {
         </>
       ) : (
         <>
-          <Text style={list.hint}>{props.historyMessage || "Agent 修改文件前自动保存的快照，可以对比或回滚"}</Text>
+          <Text style={list.hint}>
+            {props.pendingHistory && historyCheckpoints.length === 0
+              ? "正在读取历史快照…"
+              : localizeChangesMessage(props.historyMessage) || "Agent 修改文件前自动保存的快照，可以对比或回滚"}
+          </Text>
           {historyCheckpoints.length === 0 ? (
             props.pendingHistory ? <Loading /> : <Text style={list.empty}>{clientToken ? "还没有历史快照" : "请先完成配对"}</Text>
           ) : null}

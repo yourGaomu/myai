@@ -8,9 +8,7 @@ import (
 )
 
 const (
-	MaxInputImages          = 4
-	MaxInputImageBytes      = 5 * 1024 * 1024
-	MaxTotalInputImageBytes = 12 * 1024 * 1024
+	MaxInputImages = 10
 )
 
 // InputImage is verified JPEG or PNG data for a user message in this request.

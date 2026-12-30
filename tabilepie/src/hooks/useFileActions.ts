@@ -141,19 +141,21 @@ export function useFileActions({
       addErrorMessage("File content is empty");
       return;
     }
+    if (!attachedFiles.some((file) => isWorkspaceFileAttachment(file) && file.path === filePreview.path) && attachedFiles.length >= maxAttachedFiles) {
+      addErrorMessage(`每条消息最多添加 ${maxAttachedFiles} 个附件，请先移除已有附件。`);
+      return;
+    }
 
     setAttachedFiles((current) => {
       if (current.some((file) => isWorkspaceFileAttachment(file) && file.path === filePreview.path)) {
         return current;
       }
       const attachment = workspaceFileAttachment(filePreview);
-      if (current.length >= maxAttachedFiles) {
-        return [...current.slice(1), attachment];
-      }
+      if (current.length >= maxAttachedFiles) return current;
       return [...current, attachment];
     });
     setViewMode("chat");
-  }, [addErrorMessage, filePreview, isCurrentDraft, setAttachedFiles, setViewMode]);
+  }, [addErrorMessage, attachedFiles, filePreview, isCurrentDraft, setAttachedFiles, setViewMode]);
 
   const uploadRef = useRef<{ controller: AbortController; onError: (message: string) => void } | null>(null);
   const pickedPreviews = useRef(new Map<string, { size: number; timer: ReturnType<typeof setTimeout> }>());
@@ -211,58 +213,82 @@ export function useFileActions({
       addErrorMessage("当前未连接 Relay，请先连接再上传文件。");
       return;
     }
+    const availableSlots = Math.max(0, maxAttachedFiles - attachedFiles.length);
+    if (availableSlots === 0) {
+      addErrorMessage(`每条消息最多添加 ${maxAttachedFiles} 个附件，请先移除已有附件。`);
+      return;
+    }
     const controller = new AbortController();
     const upload = { controller, onError: addErrorMessage };
     uploadRef.current = upload;
     startPending("upload");
-    let pickedURI: string | undefined;
-    let keepPickedPreview = false;
+    const pickedURIs: string[] = [];
+    const retainedPreviews = new Set<string>();
+    const failedFiles: string[] = [];
     try {
       const result = await DocumentPicker.getDocumentAsync({
         copyToCacheDirectory: true,
-        multiple: false,
+        multiple: kind === "image",
         base64: false,
         type: kind === "image" ? ["image/*"] : ["image/*", "*/*"],
       });
-      const asset = result.assets?.[0];
-      pickedURI = asset?.uri;
-      if (!asset || uploadRef.current !== upload || controller.signal.aborted) return;
+      if (result.canceled || !result.assets?.length || uploadRef.current !== upload || controller.signal.aborted) return;
+      const assets = result.assets;
+      pickedURIs.push(...assets.map((asset) => asset.uri).filter(Boolean));
       assertAssetUploadScope(scope, relayScopeRef.current);
-      const uploaded = await uploadMobileAsset({ asset, scope, sessionID, signal: controller.signal });
-      if (uploadRef.current !== upload || controller.signal.aborted) return;
-      assertAssetUploadScope(scope, relayScopeRef.current);
-      const attachment: UploadedAssetAttachment = {
-        ...uploaded,
-        content_type: uploaded.content_type || inferMimeType(asset.name, asset.mimeType),
-        file_name: uploaded.file_name || asset.name || "已上传文件",
-        kind: "uploaded_asset",
-      };
-      const localURI = isImageAttachment(attachment) ? pickedImageURI(pickedURI) : undefined;
-      if (localURI) {
-        retainPickedPreview(localURI, uploaded.size);
-        attachment.local_uri = localURI;
-        keepPickedPreview = true;
+      if (assets.length > availableSlots) {
+        addErrorMessage(`每条消息最多添加 ${maxAttachedFiles} 个附件，本次只会上传前 ${availableSlots} 个。`);
       }
-      // The setter belongs to the originating draft. Never move the visible
-      // screen or attach to whichever session happens to be open now.
-      setAttachedFiles((current) => {
-        if (current.some((file) => attachmentKey(file) === attachmentKey(attachment))) return current;
-        if (current.length >= maxAttachedFiles) return [...current.slice(1), attachment];
-        return [...current, attachment];
-      });
+      for (const asset of assets.slice(0, availableSlots)) {
+        if (uploadRef.current !== upload || controller.signal.aborted) break;
+        try {
+          assertAssetUploadScope(scope, relayScopeRef.current);
+          const uploaded = await uploadMobileAsset({ asset, scope, sessionID, signal: controller.signal });
+          if (uploadRef.current !== upload || controller.signal.aborted) break;
+          assertAssetUploadScope(scope, relayScopeRef.current);
+          const attachment: UploadedAssetAttachment = {
+            ...uploaded,
+            content_type: uploaded.content_type || inferMimeType(asset.name, asset.mimeType),
+            file_name: uploaded.file_name || asset.name || "已上传文件",
+            kind: "uploaded_asset",
+          };
+          const localURI = isImageAttachment(attachment) ? pickedImageURI(asset.uri) : undefined;
+          if (localURI) {
+            retainPickedPreview(localURI, uploaded.size);
+            attachment.local_uri = localURI;
+            retainedPreviews.add(localURI);
+          }
+          // The setter belongs to the originating draft. Never move the visible
+          // screen or attach to whichever session happens to be open now.
+          setAttachedFiles((current) => {
+            if (current.some((file) => attachmentKey(file) === attachmentKey(attachment)) || current.length >= maxAttachedFiles) return current;
+            return [...current, attachment];
+          });
+        } catch (error) {
+          if (error instanceof AssetUploadCanceledError || controller.signal.aborted) break;
+          if (uploadRef.current !== upload || relayScopeRef.current.pairingID !== scope.pairingID) break;
+          failedFiles.push(asset.name || "所选文件");
+          if (error instanceof AssetUploadDisconnectedError || relayScopeRef.current.connectionID !== scope.connectionID) break;
+        }
+      }
+      if (failedFiles.length && uploadRef.current === upload && relayScopeRef.current.pairingID === scope.pairingID) {
+        addErrorMessage(`以下文件上传失败：${failedFiles.join("、")}。已成功上传的图片仍保留在当前草稿中。`);
+      }
     } catch (error) {
       if (uploadRef.current === upload && relayScopeRef.current.pairingID === scope.pairingID && !(error instanceof AssetUploadCanceledError)) {
         const failure = relayScopeRef.current.connectionID === scope.connectionID ? error : new AssetUploadDisconnectedError();
         addErrorMessage(failure instanceof Error ? failure.message : "文件上传失败，请稍后重试。");
       }
     } finally {
-      if (pickedURI && !keepPickedPreview) releasePickedURI(pickedURI);
+      for (const uri of pickedURIs) {
+        if (!retainedPreviews.has(uri)) releasePickedURI(uri);
+      }
       if (uploadRef.current === upload) {
         uploadRef.current = null;
         stopPending("upload");
       }
     }
-  }, [addErrorMessage, isCurrentDraft, relayScopeRef, retainPickedPreview, sessionID, setAttachedFiles, startPending, stopPending, uploadMobileAsset]);
+  }, [addErrorMessage, attachedFiles, isCurrentDraft, relayScopeRef, retainPickedPreview, sessionID, setAttachedFiles, startPending, stopPending, uploadMobileAsset]);
 
   const removeAttachedFile = useCallback((key: string) => {
     setAttachedFiles((current) => current.filter((file) => attachmentKey(file) !== key));

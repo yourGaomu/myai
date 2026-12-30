@@ -6,12 +6,23 @@ import * as Updates from "expo-updates";
 
 import { ButtonContent } from "../common/ButtonContent";
 import { ResponsiveFormModal } from "../common/ResponsiveFormModal";
+import { Segmented } from "../common/Segmented";
 import { SettingsHome, type SettingsSection } from "./SettingsHome";
 import { AppearanceSettings } from "./sections/AppearanceSettings";
 import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalogSection";
 import { MotionSettings } from "./sections/MotionSettings";
 import { ImageModelSettingsSection } from "./ImageModelSettingsSection";
 import { ModelRouteGroupsSection } from "./ModelRouteGroupsSection";
+import { JevRawPayloadModal } from "./JevRawPayloadModal";
+import {
+  createEmptyModelForm,
+  modelCapabilitiesForEditor,
+  ThirdPartyModelFormModal,
+  validateModelForm,
+  type ModelFormDraft,
+  type ModelFormErrorField,
+  type ModelProtocol,
+} from "./ThirdPartyModelFormModal";
 import { SubagentPanel } from "../subagents/SubagentPanel";
 import { PluginPanel } from "../plugins/PluginPanel";
 import { mobileAndroidVersionCode, mobileAppVersion } from "../../constants/app";
@@ -52,9 +63,20 @@ import type { ModelConfigDraft } from "../../hooks/useSessionModelActions";
 import { shortID } from "../../utils/ids";
 import type { ModelDeleteFeedback } from "../../utils/modelDelete";
 import { websocketURL } from "../../utils/relay";
-import { modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
+import { imageModelSummaryValue, modelDisplayName, normalizePermission, permissionLabel } from "../../utils/session";
 import { formatTokenCount } from "../../utils/tokenUsage";
-import { intentActionLabel, intentChoiceLabel, intentPlanStatusLabel, intentTraceErrorLabel, intentTraceStatusLabel, summarizeJevRequest, summarizeJevResponse } from "../../utils/intentTrace";
+import {
+  buildAutoPlanOverviewItems,
+  formatReadableBaseURL,
+  formatReadableID,
+  intentActionLabel,
+  intentChoiceLabel,
+  intentPlanStatusLabel,
+  intentTraceErrorLabel,
+  intentTraceStatusLabel,
+  summarizeJevRequest,
+  summarizeJevResponse,
+} from "../../utils/intentTrace";
 import { fontFamily, radius, weight } from "../../constants/theme";
 
 function PairingAuthorizationID({ relayURL, userID, deviceID, clientToken, buttonFeedback }: {
@@ -260,6 +282,7 @@ type Props = {
   onSetImageModelEnabled: (id: string, enabled: boolean) => boolean;
   onSetDefaultImageModel: (id: string) => boolean;
   onClearImageModelMessage: () => void;
+  imageModelLoaded?: boolean;
   imageModelLoading: boolean;
   normalizedRelayURL: string;
   connectionStatus: string;
@@ -299,6 +322,9 @@ type Props = {
   onRefreshSessions: () => void;
   onRefreshSkills: () => void;
   onReloadSkills: () => void;
+  onImportSkill: () => void;
+  onDeleteSkill: (path: string) => void;
+  skillImporting: boolean;
   onRefreshPlugins: () => void;
   onReloadPlugins: () => void;
   mcp: MCPCatalogControls;
@@ -353,7 +379,6 @@ const agentModes: Array<{ label: string; mode: SessionAgentMode; meta: string }>
   { label: "计划", mode: "plan", meta: "只读规划" },
 ];
 const contextPresets = [8, 16, 32, 64, 128];
-type ModelProtocol = "openai-chat-completions" | "anthropic-messages" | "google-generative-ai" | "mistral-chat" | "ollama-chat";
 
 type FeatherIconName = ComponentProps<typeof Feather>["name"];
 
@@ -386,49 +411,6 @@ const intentStrategies: Array<{
     meta: "关闭自动触发规划，仅在你手动把会话切换为 Plan 模式时才进行规划。",
   },
 ];
-
-const modelProtocols: Array<{ label: string; meta: string; protocol: ModelProtocol }> = [
-  { label: "OpenAI 兼容", meta: "聊天补全协议", protocol: "openai-chat-completions" },
-  { label: "Anthropic", meta: "消息协议", protocol: "anthropic-messages" },
-  { label: "Google Gemini", meta: "生成式 AI", protocol: "google-generative-ai" },
-  { label: "Mistral", meta: "原生对话协议", protocol: "mistral-chat" },
-  { label: "Ollama", meta: "本地原生对话", protocol: "ollama-chat" },
-];
-
-const modelInputTypes: Array<{ value: ModelInputType; label: string; meta: string }> = [
-  { value: "text", label: "文本", meta: "所有聊天模型都需要支持" },
-  { value: "image", label: "图片", meta: "适配器可传 JPEG / PNG" },
-  { value: "video", label: "视频", meta: "能力声明；视频传输尚未接入" },
-  { value: "pdf", label: "PDF", meta: "能力声明；PDF 当前不作为模型附件传输" },
-];
-
-const reasoningLevelOptions = ["low", "medium", "high", "xhigh", "max"];
-
-function defaultModelCapabilities(protocol: ModelProtocol): ModelCapabilities {
-  return {
-    input_types: [
-      "text",
-      ...(protocol === "openai-chat-completions" || protocol === "anthropic-messages" || protocol === "mistral-chat" || protocol === "google-generative-ai" ? ["image" as const] : []),
-    ],
-    conversation_system_messages: true,
-    structured_output: false,
-    native_web_search: false,
-    reasoning_levels: [],
-    reasoning_parameter_mapping: "",
-  };
-}
-
-function modelCapabilitiesForEditor(protocol: ModelProtocol, capabilities?: ModelCapabilities): ModelCapabilities {
-  const defaults = defaultModelCapabilities(protocol);
-  return {
-    ...defaults,
-    ...capabilities,
-    input_types: capabilities?.input_types?.length ? [...capabilities.input_types] : defaults.input_types,
-    reasoning_levels: capabilities?.reasoning_levels ? [...capabilities.reasoning_levels] : [],
-    reasoning_parameter_mapping: capabilities?.reasoning_parameter_mapping || "",
-  };
-}
-
 
 export function SettingsPanel({
   activeSection: selectedSection,
@@ -480,6 +462,7 @@ export function SettingsPanel({
   onSetImageModelEnabled,
   onSetDefaultImageModel,
   onClearImageModelMessage,
+  imageModelLoaded = true,
   imageModelLoading,
   normalizedRelayURL,
   connectionStatus,
@@ -519,6 +502,9 @@ export function SettingsPanel({
   onRefreshSessions,
   onRefreshSkills,
   onReloadSkills,
+  onImportSkill,
+  onDeleteSkill,
+  skillImporting,
   onRefreshPlugins,
   onReloadPlugins,
   onSetPluginEnabled,
@@ -579,20 +565,8 @@ export function SettingsPanel({
   const [editingModelID, setEditingModelID] = useState("");
   const [modelFormSubmitting, setModelFormSubmitting] = useState(false);
   const [modelFormError, setModelFormError] = useState("");
-  const [modelForm, setModelForm] = useState({
-    id: "",
-    name: "",
-    provider: "custom",
-    protocol: "openai-chat-completions" as ModelProtocol,
-    authType: "bearer",
-    baseURL: "",
-    apiKey: "",
-    modelName: "",
-    defaultTemperature: "",
-    defaultTopP: "",
-    defaultMaxTokens: "",
-    capabilities: defaultModelCapabilities("openai-chat-completions"),
-  });
+  const [modelFormFieldErrors, setModelFormFieldErrors] = useState<Partial<Record<ModelFormErrorField, string>>>({});
+  const [modelForm, setModelForm] = useState<ModelFormDraft>(() => createEmptyModelForm());
   const effectiveIntentConfig = intentConfig || defaultIntentConfig;
   const [intentStrategy, setIntentStrategy] = useState<IntentStrategy>(effectiveIntentConfig.strategy);
   const [intentBaseURL, setIntentBaseURL] = useState(effectiveIntentConfig.base_url);
@@ -604,7 +578,12 @@ export function SettingsPanel({
   const [intentFormError, setIntentFormError] = useState("");
   const [traceFilterMode, setTraceFilterMode] = useState<"all" | "current" | "custom">("all");
   const [traceCustomSessionID, setTraceCustomSessionID] = useState("");
+  const [traceFilterFocused, setTraceFilterFocused] = useState(false);
   const [selectedTraceID, setSelectedTraceID] = useState("");
+  const [expandedTraceInputs, setExpandedTraceInputs] = useState<Record<string, boolean>>({});
+  const [rawPayloadTrace, setRawPayloadTrace] = useState<IntentTracePayload | null>(null);
+  const [autoPlanTab, setAutoPlanTab] = useState<"config" | "traces">("config");
+  const [jevConfigExpanded, setJevConfigExpanded] = useState(false);
 
   // 列表页时没有选中分区；各分区的数据加载副作用只在对应详情页打开时触发
   const activeSection: SettingsSection | null = selectedSection;
@@ -612,6 +591,7 @@ export function SettingsPanel({
   const requestGenerationPreferencesRef = useRef(onRequestGenerationPreferences);
   const requestIntentConfigRef = useRef(onRequestIntentConfig);
   const requestIntentTracesRef = useRef(onRequestIntentTraces);
+  const refreshImageModelsRef = useRef(onRefreshImageModels);
 
   const effectiveTraceSessionID =
     traceFilterMode === "current"
@@ -639,6 +619,16 @@ export function SettingsPanel({
   useEffect(() => {
     requestIntentTracesRef.current = onRequestIntentTraces;
   }, [onRequestIntentTraces]);
+
+  useEffect(() => {
+    refreshImageModelsRef.current = onRefreshImageModels;
+  }, [onRefreshImageModels]);
+
+  useEffect(() => {
+    if (!activeSection && connected && !imageModelLoaded && !imageModelLoading) {
+      refreshImageModelsRef.current();
+    }
+  }, [activeSection, connected, imageModelLoaded, imageModelLoading]);
 
   useEffect(() => {
     if (!intentConfig) {
@@ -786,60 +776,11 @@ export function SettingsPanel({
     onSetContextWindowK(nextWindowK);
   };
 
-  const buildModelConfig = (allowEmptyAPIKey = false): ModelConfigDraft | null => {
-    const id = modelForm.id.trim();
-    const baseURL = modelForm.baseURL.trim();
-    const apiKey = modelForm.apiKey.trim();
-    const modelName = modelForm.modelName.trim() || id;
-    const baseURLRequired = modelForm.protocol === "openai-chat-completions" || modelForm.protocol === "ollama-chat";
-    if (!id || (baseURLRequired && !baseURL)) {
-      setModelFormError(baseURLRequired ? "模型 ID 和 Base URL 不能为空。" : "模型 ID 不能为空。");
-      return null;
-    }
-    if (modelForm.protocol === "google-generative-ai" && baseURL) {
-      setModelFormError("Google Gemini 当前不支持自定义 Base URL，请留空。");
-      return null;
-    }
-    if (modelForm.authType === "bearer" && !apiKey && !allowEmptyAPIKey) {
-      setModelFormError("Bearer Token 认证必须填写 API Key。");
-      return null;
-    }
-
-    const temperature = parseOptionalSetting(modelForm.defaultTemperature, "默认 Temperature", 0, 2);
-    const topP = parseOptionalSetting(modelForm.defaultTopP, "默认 Top P", 0, 1);
-    const maxTokens = parseOptionalInteger(modelForm.defaultMaxTokens, "默认最大输出 Token", 1, 131072);
-    const error = temperature.error || topP.error || maxTokens.error;
-    if (error) {
-      setModelFormError(error);
-      return null;
-    }
-
-    setModelFormError("");
-    return {
-      id,
-      name: modelForm.name.trim() || id,
-      provider: modelForm.provider.trim() || "custom",
-      protocol: modelForm.protocol,
-      auth_type: modelForm.authType,
-      base_url: baseURL,
-      api_key: apiKey,
-      model_name: modelName,
-      defaults: {
-        temperature: temperature.value,
-        top_p: topP.value,
-        max_output_tokens: maxTokens.value,
-      },
-      capabilities: modelForm.capabilities,
-    };
-  };
-
   const resetModelForm = () => {
     setEditingModelID("");
-    setModelForm({
-      id: "", name: "", provider: "custom", protocol: "openai-chat-completions", authType: "bearer", baseURL: "", apiKey: "", modelName: "",
-      defaultTemperature: "", defaultTopP: "", defaultMaxTokens: "",
-      capabilities: defaultModelCapabilities("openai-chat-completions"),
-    });
+    setModelFormError("");
+    setModelFormFieldErrors({});
+    setModelForm(createEmptyModelForm());
   };
 
   const openModelEditor = (model: ModelSummary) => {
@@ -859,6 +800,7 @@ export function SettingsPanel({
       capabilities: modelCapabilitiesForEditor((model.protocol as ModelProtocol) || "openai-chat-completions", model.capabilities),
     });
     setModelFormError("");
+    setModelFormFieldErrors({});
     onClearModelMessage();
     setModelFormOpen(true);
   };
@@ -873,24 +815,33 @@ export function SettingsPanel({
     if (modelMutationBusy) return;
     setModelFormOpen(false);
     setModelFormSubmitting(false);
-    setModelFormError("");
     resetModelForm();
   };
 
-  const saveModelForm = () => {
-    const config = buildModelConfig(Boolean(editingModelID));
-    if (!config) return;
+  const saveModelForm = (scrollToField: (field: ModelFormErrorField) => void) => {
+    const result = validateModelForm(modelForm, Boolean(editingModelID));
+    setModelFormError(result.error);
+    setModelFormFieldErrors(result.fieldErrors);
+    if (!result.config) {
+      if (result.firstErrorField) scrollToField(result.firstErrorField);
+      return;
+    }
     onClearModelMessage();
     setModelFormSubmitting(true);
-    if (editingModelID) onUpdateModelConfig(config);
-    else onAddModelConfig(config);
+    if (editingModelID) onUpdateModelConfig(result.config);
+    else onAddModelConfig(result.config);
   };
 
-  const testModelForm = () => {
-    const config = buildModelConfig(Boolean(editingModelID));
-    if (!config) return;
+  const testModelForm = (scrollToField: (field: ModelFormErrorField) => void) => {
+    const result = validateModelForm(modelForm, Boolean(editingModelID));
+    setModelFormError(result.error);
+    setModelFormFieldErrors(result.fieldErrors);
+    if (!result.config) {
+      if (result.firstErrorField) scrollToField(result.firstErrorField);
+      return;
+    }
     onClearModelMessage();
-    onTestModelConfig(config);
+    onTestModelConfig(result.config);
   };
 
   const confirmDeleteModel = (model: ModelSummary) => {
@@ -1017,6 +968,7 @@ export function SettingsPanel({
       </View>
 
       <ModelRouteGroupsSection
+        buttonFeedback={buttonFeedback}
         connected={connected}
         groups={routeGroups}
         models={concreteModels}
@@ -1037,206 +989,27 @@ export function SettingsPanel({
         <Text accessibilityLiveRegion="polite" style={modelMessageError ? styles.generationMessage : styles.generationSuccess}>{modelMessage}</Text>
       ) : null}
 
-      <ResponsiveFormModal
+      <ThirdPartyModelFormModal
+        busy={modelMutationBusy}
         buttonFeedback={buttonFeedback}
-        footer={(
-          <>
-            <Pressable disabled={modelMutationBusy} onPress={closeModelForm} style={({ pressed }) => buttonFeedback([styles.secondaryButton, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.ink1} text="取消" />
-            </Pressable>
-            <Pressable disabled={modelMutationBusy} onPress={testModelForm} style={({ pressed }) => buttonFeedback([styles.settingAction, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.ink1} loading={pendingActions.models} text="测试连接" />
-            </Pressable>
-            <Pressable disabled={modelMutationBusy} onPress={saveModelForm} style={({ pressed }) => buttonFeedback([styles.primaryActionButton, modelMutationBusy && styles.disabledButton], pressed)}>
-              <ButtonContent color={palette.inkInverse} loading={pendingActions.models} text={editingModelID ? "保存修改" : "保存模型"} />
-            </Pressable>
-          </>
-        )}
+        editingModelID={editingModelID}
+        error={modelFormError}
+        fieldErrors={modelFormFieldErrors}
+        form={modelForm}
+        loading={pendingActions.models}
+        onChange={(updater) => {
+          setModelForm(updater);
+          if (modelFormError) {
+            setModelFormError("");
+            setModelFormFieldErrors({});
+          }
+        }}
         onClose={closeModelForm}
-        title={editingModelID ? "编辑模型" : "添加第三方模型"}
+        onSave={saveModelForm}
+        onTest={testModelForm}
+        serverError={modelMessageError ? modelMessage : ""}
         visible={modelFormOpen}
-      >
-        <View style={styles.controlBlock}>
-          <Text style={styles.settingMeta}>先选择模型协议，再填写该协议要求的连接信息。</Text>
-          <View style={styles.modeRow}>
-            {modelProtocols.map((item) => (
-              <Pressable
-                key={item.protocol}
-                onPress={() => setModelForm((current) => ({
-                  ...current,
-                  protocol: item.protocol,
-                  authType: item.protocol === "ollama-chat" ? "none" : "bearer",
-                  apiKey: item.protocol === "ollama-chat" ? "" : current.apiKey,
-                  baseURL: item.protocol === "google-generative-ai" ? "" : current.baseURL,
-                  capabilities: defaultModelCapabilities(item.protocol),
-                }))}
-                style={({ pressed }) => buttonFeedback([
-                  styles.modeChip,
-                  !wideLayout && styles.modeChipCompact,
-                  modelForm.protocol === item.protocol && styles.modeChipActive,
-                ], pressed)}
-              >
-                <Text style={styles.modeChipTitle}>{item.label}</Text>
-                <Text style={styles.modeChipMeta}>{item.meta}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.settingMeta}>{modelProtocolHelp(modelForm.protocol)}</Text>
-          {([
-            ["id", "模型 ID", "例如 deepseek-chat"],
-            ["name", "显示名称", "可选"],
-            ["provider", "服务商", "例如 deepseek、ollama"],
-            ["baseURL", "服务地址", modelProtocolPlaceholder(modelForm.protocol)],
-            ["apiKey", "API 密钥", "无认证服务可留空"],
-            ["modelName", "厂商模型名", "例如 deepseek-chat"],
-          ] as const).map(([key, label, placeholder]) => (
-            <TextInput
-              key={key}
-              autoCapitalize="none"
-              editable={key !== "baseURL" || modelForm.protocol !== "google-generative-ai"}
-              onChangeText={(value) => setModelForm((current) => ({ ...current, [key]: value }))}
-              placeholder={`${label}: ${placeholder}`}
-              placeholderTextColor={palette.ink4}
-              secureTextEntry={key === "apiKey"}
-              style={[styles.input, key === "baseURL" && modelForm.protocol === "google-generative-ai" && styles.disabledInput]}
-              value={modelForm[key]}
-            />
-          ))}
-          <Text style={styles.settingMeta}>{editingModelID ? "API 密钥留空表示保留原密钥" : "认证方式"}</Text>
-          <View style={styles.modeRow}>
-            {([
-              ["bearer", "Bearer 令牌", "需要 API 密钥"],
-              ["none", "无认证", "本地服务常用"],
-            ] as const).map(([value, label, meta]) => (
-              <Pressable
-                key={value}
-                disabled={(modelForm.protocol === "ollama-chat" && value !== "none") ||
-                  (value === "none" && modelForm.protocol !== "openai-chat-completions" && modelForm.protocol !== "ollama-chat")}
-                onPress={() => setModelForm((current) => ({
-                  ...current,
-                  authType: value,
-                  apiKey: value === "none" ? "" : current.apiKey,
-                }))}
-                style={({ pressed }) => buttonFeedback([
-                  styles.modeChip,
-                  !wideLayout && styles.modeChipCompact,
-                  modelForm.authType === value && styles.modeChipActive,
-                  ((modelForm.protocol === "ollama-chat" && value !== "none") ||
-                    (value === "none" && modelForm.protocol !== "openai-chat-completions" && modelForm.protocol !== "ollama-chat")) && styles.disabledButton,
-                ], pressed)}
-              >
-                <Text style={styles.modeChipTitle}>{label}</Text>
-                <Text style={styles.modeChipMeta}>{meta}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.settingMeta}>模型能力声明。图片通过协议适配器传输；视频与 PDF 目前仅保存能力标记，尚未接入对话请求传输。</Text>
-          <View style={styles.modeRow}>
-            {modelInputTypes.map((item) => {
-              const selected = modelForm.capabilities.input_types?.includes(item.value) ?? false;
-              const locked = item.value === "text";
-              return (
-                <Pressable
-                  key={item.value}
-                  disabled={locked}
-                  onPress={() => setModelForm((current) => {
-                    const currentTypes = current.capabilities.input_types || ["text"];
-                    const nextTypes = selected
-                      ? currentTypes.filter((value) => value !== item.value)
-                      : [...currentTypes, item.value];
-                    return { ...current, capabilities: { ...current.capabilities, input_types: nextTypes.includes("text") ? nextTypes : ["text", ...nextTypes] } };
-                  })}
-                  style={({ pressed }) => buttonFeedback([
-                    styles.modeChip,
-                    !wideLayout && styles.modeChipCompact,
-                    selected && styles.modeChipActive,
-                    locked && styles.disabledButton,
-                  ], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{item.label}</Text>
-                  <Text style={styles.modeChipMeta}>{item.meta}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.settingMeta}>模型能力</Text>
-          <View style={styles.modeRow}>
-            {([
-              ["structured_output", "结构化输出", "JSON Schema / JSON 模式"],
-              ["native_web_search", "原生联网搜索", "服务商能力声明；MyAI 工具另行配置"],
-              ["conversation_system_messages", "对话中系统消息", "支持 system 角色"],
-            ] as const).map(([key, label, meta]) => {
-              const selected = Boolean(modelForm.capabilities[key]);
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, [key]: !selected } }))}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{label}</Text>
-                  <Text style={styles.modeChipMeta}>{meta}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.settingMeta}>推理等级（从低到高）</Text>
-          <View style={styles.modeRow}>
-            {reasoningLevelOptions.map((level) => {
-              const selected = modelForm.capabilities.reasoning_levels?.includes(level) ?? false;
-              return (
-                <Pressable
-                  key={level}
-                  onPress={() => setModelForm((current) => {
-                    const levels = current.capabilities.reasoning_levels || [];
-                    return { ...current, capabilities: { ...current.capabilities, reasoning_levels: selected ? levels.filter((value) => value !== level) : [...levels, level] } };
-                  })}
-                  style={({ pressed }) => buttonFeedback([styles.modeChip, !wideLayout && styles.modeChipCompact, selected && styles.modeChipActive], pressed)}
-                >
-                  <Text style={styles.modeChipTitle}>{selected ? "✓ " : ""}{level}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <TextInput
-            autoCapitalize="none"
-            multiline
-            onChangeText={(value) => setModelForm((current) => ({ ...current, capabilities: { ...current.capabilities, reasoning_parameter_mapping: value } }))}
-            placeholder='推理参数映射 JSON（可选，例如 {"thinking":{"type":"adaptive"}}）'
-            placeholderTextColor={palette.ink4}
-            style={[styles.input, styles.multilineInput]}
-            textAlignVertical="top"
-            value={modelForm.capabilities.reasoning_parameter_mapping || ""}
-          />
-          <Text style={styles.settingMeta}>模型默认生成参数（留空表示使用系统默认值）</Text>
-          <View style={[styles.row, styles.generationDefaultsRow]}>
-            <TextInput
-              keyboardType="decimal-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultTemperature: value }))}
-              placeholder="温度 0-2"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultTemperature}
-            />
-            <TextInput
-              keyboardType="decimal-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultTopP: value }))}
-              placeholder="核采样 0-1"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultTopP}
-            />
-            <TextInput
-              keyboardType="number-pad"
-              onChangeText={(value) => setModelForm((current) => ({ ...current, defaultMaxTokens: value }))}
-              placeholder="最大输出长度"
-              placeholderTextColor={palette.ink4}
-              style={[styles.input, styles.flex, styles.generationDefaultsInput]}
-              value={modelForm.defaultMaxTokens}
-            />
-          </View>
-          {modelFormError ? <Text style={styles.generationMessage}>{modelFormError}</Text> : null}
-        </View>
-      </ResponsiveFormModal>
+      />
 
       {concreteModels.length > 0 ? (
         <View style={styles.modelGrid}>
@@ -1431,6 +1204,20 @@ export function SettingsPanel({
     </View>
   );
 
+  const confirmDeleteSkill = (item: SkillSummary) => {
+    if (!item.path) return;
+    const remove = () => onDeleteSkill(item.path!);
+    const message = `确定删除“${item.name}”吗？这个技能目录会从 Agent 中移除。`;
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(message)) remove();
+      return;
+    }
+    Alert.alert("删除 Skill", message, [
+      { text: "取消", style: "cancel" },
+      { text: "删除", style: "destructive", onPress: remove },
+    ]);
+  };
+
   const skillSection = (
     <View style={styles.sectionStack}>
       <View style={[styles.settingCard, !wideLayout && styles.settingCardCompact]}>
@@ -1441,6 +1228,13 @@ export function SettingsPanel({
           {skillRoot ? <Text numberOfLines={1} style={styles.skillPath}>{skillRoot}</Text> : null}
         </View>
         <View style={styles.rowCompact}>
+          <Pressable
+            disabled={pendingActions.skills || skillImporting}
+            onPress={onImportSkill}
+            style={({ pressed }) => buttonFeedback([styles.settingAction, (pendingActions.skills || skillImporting) && styles.disabledButton], pressed)}
+          >
+            <ButtonContent color={palette.ink1} loading={skillImporting} text={skillImporting ? "选择中" : "导入 ZIP"} />
+          </Pressable>
           <Pressable
             disabled={pendingActions.skills}
             onPress={onRefreshSkills}
@@ -1496,6 +1290,19 @@ export function SettingsPanel({
                     ) : null}
                     {item.updated_at ? <Text style={styles.settingMeta}>更新于 {formatDate(item.updated_at)}</Text> : null}
                     {item.path ? <Text selectable style={styles.skillPath}>{item.path}</Text> : null}
+                    {item.path ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pendingActions.skills}
+                        onPress={() => confirmDeleteSkill(item)}
+                        style={({ pressed }) => buttonFeedback([styles.settingAction, pendingActions.skills && styles.disabledButton], pressed)}
+                      >
+                        <View style={styles.rowCompact}>
+                          <Feather color={palette.err} name="trash-2" size={15} />
+                          <Text style={[styles.settingTitle, { color: palette.err }]}>删除技能</Text>
+                        </View>
+                      </Pressable>
+                    ) : null}
                     {!item.description && !triggers.length && !item.updated_at && !item.path ? (
                       <Text style={styles.settingMeta}>没有更多技能信息</Text>
                     ) : null}
@@ -1694,7 +1501,7 @@ export function SettingsPanel({
                   accessibilityRole="button"
                   disabled={pendingActions.sessions}
                   onPress={() => onLoadSession(session.id)}
-                  style={({ pressed }) => buttonFeedback([styles.sessionStreamLeft, pendingActions.sessions && styles.disabledButton], pressed)}
+                  style={({ pressed }) => buttonFeedback([styles.sessionStreamTopRow, pendingActions.sessions && styles.disabledButton], pressed)}
                 >
                   <View style={[styles.sessionAvatarBox, selected && styles.sessionAvatarBoxActive]}>
                     <Feather
@@ -1705,7 +1512,7 @@ export function SettingsPanel({
                     {unreadSessionIDs?.[session.id] ? <View style={styles.unreadDot} /> : null}
                   </View>
                   <View style={styles.sessionInfoBox}>
-                    <Text numberOfLines={1} style={styles.sessionStreamTitle}>
+                    <Text numberOfLines={2} style={styles.sessionStreamTitle}>
                       {session.title || "新对话"}
                     </Text>
                     <Text numberOfLines={1} style={styles.sessionStreamMeta}>
@@ -1714,7 +1521,7 @@ export function SettingsPanel({
                   </View>
                 </Pressable>
 
-                <View style={styles.sessionStreamRight}>
+                <View style={styles.sessionStreamFooterRow}>
                   <Text style={styles.sessionTimeText}>
                     {formatRelativeTime(session.updated_at)}
                   </Text>
@@ -2148,62 +1955,69 @@ export function SettingsPanel({
 
   const intentBusy = intentConfigLoading || intentConfigSaving || intentConfigTesting;
   const traceBusy = intentTraceListLoading || intentTraceClearing;
+  const autoPlanOverviewItems = buildAutoPlanOverviewItems(effectiveIntentConfig, intentStrategy);
+  const matchedFilterSession = sessions.find((sess) => sess.id === traceCustomSessionID.trim());
+  const isJevConfigured = Boolean(effectiveIntentConfig.has_api_key && effectiveIntentConfig.strategy === "jev");
+  const showJevForm = jevConfigExpanded || !isJevConfigured || Boolean(intentFormError || intentConfigError);
+  const activeAutoPlanTab: "config" | "traces" = intentStrategy === "jev" ? autoPlanTab : "config";
 
   const autoPlanSection = (
     <View style={styles.sectionStack}>
       {/* 顶部概览卡片 */}
-      <View style={[styles.settingCard, !wideLayout && styles.settingCardCompact]}>
-        <IconBox label="AP" />
-        <View style={[styles.flex, !wideLayout && styles.settingCardBody]}>
-          <Text style={styles.settingTitle}>自动规划 (Auto Plan)</Text>
-          <Text numberOfLines={2} style={styles.settingMeta}>
-            当前策略：{intentStrategyLabel(effectiveIntentConfig.strategy)}
-            {intentStrategy === "jev" || effectiveIntentConfig.strategy === "jev"
-              ? ` · 模型：${effectiveIntentConfig.model} · ${
-                  effectiveIntentConfig.has_api_key ? "已保存密钥 (has_api_key=true)" : "未配置密钥 (has_api_key=false)"
-                }`
-              : ""}
-          </Text>
-          {intentStrategy === "jev" || effectiveIntentConfig.strategy === "jev" ? (
-            <Text numberOfLines={1} style={styles.settingMeta}>
-              阈值：plan_confidence {effectiveIntentConfig.plan_confidence} / execute_confidence {effectiveIntentConfig.execute_confidence}
-            </Text>
-          ) : null}
-        </View>
-        <Pressable
-          disabled={!clientToken || intentBusy}
-          onPress={() => {
-            onClearIntentConfigFeedback();
-            onRequestIntentConfig();
-            if (intentStrategy === "jev") {
-              onRequestIntentTraces(effectiveTraceSessionID);
+      <View style={styles.autoPlanHeroCard}>
+        <View style={styles.autoPlanHeroTop}>
+          <IconBox label="AP" />
+          <Text numberOfLines={1} style={[styles.settingTitle, styles.autoPlanHeroTitle]}>自动规划</Text>
+          <Pressable
+            disabled={!clientToken || intentBusy}
+            onPress={() => {
+              onClearIntentConfigFeedback();
+              onRequestIntentConfig();
+              if (intentStrategy === "jev") {
+                onRequestIntentTraces(effectiveTraceSessionID);
+              }
+            }}
+            style={({ pressed }) =>
+              buttonFeedback(
+                [styles.settingAction, styles.autoPlanHeroAction, (!clientToken || intentBusy) && styles.disabledButton],
+                pressed,
+              )
             }
-          }}
-          style={({ pressed }) =>
-            buttonFeedback(
-              [styles.settingAction, (!clientToken || intentBusy) && styles.disabledButton],
-              pressed,
-            )
-          }
-        >
-          <ButtonContent color={palette.ink1} loading={intentConfigLoading} text={intentConfigLoading ? "读取中" : "刷新配置"} />
-        </Pressable>
+          >
+            <ButtonContent color={palette.ink1} loading={intentConfigLoading} text={intentConfigLoading ? "读取中" : "刷新配置"} />
+          </Pressable>
+        </View>
+        <View style={styles.autoPlanOverviewGrid}>
+          {autoPlanOverviewItems.map((item) => (
+            <View key={item.label} style={styles.autoPlanOverviewChip}>
+              <Text style={styles.autoPlanOverviewLabel}>{item.label}</Text>
+              <Text style={styles.autoPlanOverviewValue}>{item.value}</Text>
+            </View>
+          ))}
+        </View>
       </View>
 
-      {/* 边界说明提示 */}
-      <View style={styles.contextNote}>
-        <Text style={styles.contextNoteText}>
-          Jev 是独立的意图分类模型。聊天中的「Jev 意图判断」卡片会显示调用进度和判断结果。
-        </Text>
-      </View>
+      {intentStrategy === "jev" ? (
+        <Segmented
+          accessibilityLabel="自动规划视图"
+          onChange={setAutoPlanTab}
+          options={[
+            { key: "config", label: "策略与配置" },
+            { key: "traces", label: intentTraces.length > 0 ? `判断记录 (${intentTraces.length})` : "判断记录" },
+          ]}
+          value={activeAutoPlanTab}
+        />
+      ) : null}
 
+      {activeAutoPlanTab === "config" ? (
+      <>
       {/* 三选一策略选择 */}
       <View style={styles.controlBlock}>
         <View style={styles.controlHeader}>
           <View style={styles.flex}>
             <Text style={styles.controlTitle}>自动规划策略（三选一）</Text>
             <Text style={styles.settingMeta}>
-              选择在用户发送消息时如何自动判断是否需要先生成结构化计划
+              选择发送消息时如何判断是否先生成计划；Jev 为独立意图分类模型，聊天卡片会展示判断进度与结果。
             </Text>
           </View>
           {intentConfigSaving ? <ButtonContent color={palette.ink2} loading text="保存中" /> : null}
@@ -2251,18 +2065,17 @@ export function SettingsPanel({
                     <View style={styles.recommendBadge}>
                       <Text style={styles.recommendBadgeText}>{item.badge}</Text>
                     </View>
-                    {savedActive ? (
-                      <View style={styles.intentSavedBadge}>
-                        <Text style={styles.intentSavedBadgeText}>当前生效</Text>
-                      </View>
-                    ) : null}
                   </View>
                   <Text style={styles.permissionCardMeta}>{item.meta}</Text>
                 </View>
 
-                {selected ? (
+                {savedActive ? (
+                  <View style={styles.intentSavedBadge}>
+                    <Text style={styles.intentSavedBadgeText}>当前生效</Text>
+                  </View>
+                ) : selected ? (
                   <View style={styles.permissionActiveBadge}>
-                    <Text style={styles.permissionActiveBadgeText}>已选中</Text>
+                    <Text style={styles.permissionActiveBadgeText}>待保存</Text>
                   </View>
                 ) : (
                   <View style={styles.permissionSelectBtn}>
@@ -2308,15 +2121,16 @@ export function SettingsPanel({
         ) : null}
       </View>
 
-      {/* 仅当选中 Jev 策略时，展开 Jev 远程判断配置表单与判断记录 */}
+      {/* 仅当选中 Jev 策略时，展开 Jev 远程判断配置（已配置完成时默认收为紧凑摘要卡） */}
       {intentStrategy === "jev" ? (
-        <>
           <View style={styles.controlBlock}>
             <View style={styles.controlHeader}>
-              <View style={[styles.flex, { minWidth: 200 }]}>
+              <View style={[styles.flex, { minWidth: 160 }]}>
                 <Text style={styles.controlTitle}>Jev 意图分类配置</Text>
                 <Text style={styles.settingMeta}>
-                  配置远程 Jev 服务地址、密钥、模型与置信度阈值；支持直接使用尚未保存的表单值进行“测试连接”。
+                  {showJevForm
+                    ? "配置服务地址、密钥、模型与置信度阈值；支持用未保存的表单值直接测试连接。"
+                    : "已就绪；点击「修改配置」展开完整参数。"}
                 </Text>
               </View>
           <View
@@ -2331,13 +2145,60 @@ export function SettingsPanel({
           >
             <Text style={styles.intentKeyStatusText}>
               {intentClearAPIKey
-                ? "待清除密钥 (clear_api_key=true)"
+                ? "待清除密钥"
                 : effectiveIntentConfig.has_api_key
-                  ? "已配置密钥 (has_api_key=true)"
-                  : "无已存密钥 (has_api_key=false)"}
+                  ? "已配置密钥"
+                  : "未配置密钥"}
             </Text>
           </View>
         </View>
+
+        {!showJevForm ? (
+          <View style={styles.sectionStack}>
+            <View style={styles.jevConfigSummaryBox}>
+              <Text numberOfLines={1} style={styles.jevConfigSummaryLine}>
+                服务地址：{formatReadableBaseURL(effectiveIntentConfig.base_url)}
+              </Text>
+              <Text style={styles.jevConfigSummaryMeta}>
+                模型：{effectiveIntentConfig.model} · 规划 {effectiveIntentConfig.plan_confidence} · 直执 {effectiveIntentConfig.execute_confidence}
+              </Text>
+            </View>
+            <View style={styles.row}>
+              <Pressable
+                disabled={intentBusy}
+                onPress={() => setJevConfigExpanded(true)}
+                style={({ pressed }) =>
+                  buttonFeedback([styles.secondaryButton, intentBusy && styles.disabledButton], pressed)
+                }
+              >
+                <ButtonContent color={palette.ink1} text="修改配置" />
+              </Pressable>
+              <Pressable
+                disabled={!clientToken || intentBusy}
+                onPress={handleTestIntentConfig}
+                style={({ pressed }) =>
+                  buttonFeedback(
+                    [styles.primaryActionButton, styles.intentTestButton, (!clientToken || intentBusy) && styles.disabledButton],
+                    pressed,
+                  )
+                }
+              >
+                <ButtonContent
+                  color={palette.ink1}
+                  loading={intentConfigTesting}
+                  text={intentConfigTesting ? "测试中..." : "测试连接"}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => setAutoPlanTab("traces")}
+                style={({ pressed }) => buttonFeedback(styles.settingAction, pressed)}
+              >
+                <ButtonContent color={palette.ink1} text="查看记录" />
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+        <>
 
         {/* Base URL */}
         <View style={styles.generationField}>
@@ -2367,68 +2228,68 @@ export function SettingsPanel({
         <View style={styles.generationField}>
           <View style={styles.generationFieldHeader}>
             <Text style={styles.generationLabel}>API Key (api_key)</Text>
-            <Text style={styles.generationEffective}>
-              {intentAPIKey.trim()
-                ? "将保存新密钥"
-                : intentClearAPIKey
-                  ? "保存时发送 clear_api_key=true"
-                  : effectiveIntentConfig.has_api_key
-                    ? "留空保留现有密钥"
-                    : "未设置密钥"}
-            </Text>
-          </View>
-          <View style={styles.generationInputRow}>
-            <TextInput
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!intentBusy}
-              onChangeText={(value) => {
-                setIntentAPIKey(value);
-                if (value.trim()) {
-                  setIntentClearAPIKey(false);
-                }
-                setIntentFormError("");
-              }}
-              placeholder={
-                intentClearAPIKey
-                  ? "已标记清除密钥；如输入新密钥将覆盖"
-                  : effectiveIntentConfig.has_api_key
-                    ? "留空表示保留旧密钥；输入新值则更新"
-                    : "输入 Jev Bearer API Key（不会回显）"
-              }
-              placeholderTextColor={palette.ink4}
-              secureTextEntry
-              style={[styles.input, styles.generationInput]}
-              value={intentAPIKey}
-            />
-            <Pressable
-              disabled={intentBusy}
-              onPress={() => {
-                const nextClear = !intentClearAPIKey;
-                setIntentClearAPIKey(nextClear);
-                if (nextClear) {
-                  setIntentAPIKey("");
-                }
-                setIntentFormError("");
-              }}
-              style={({ pressed }) =>
-                buttonFeedback(
-                  [
-                    styles.inheritButton,
-                    intentClearAPIKey && styles.modelActionDanger,
-                    intentBusy && styles.disabledButton,
-                  ],
-                  pressed,
-                )
-              }
-            >
-              <Text style={styles.inheritButtonText}>
-                {intentClearAPIKey ? "取消清除" : "清除密钥"}
+            <View style={styles.intentKeyHeaderActions}>
+              <Text style={styles.generationEffective}>
+                {intentAPIKey.trim()
+                  ? "将保存新密钥"
+                  : intentClearAPIKey
+                    ? "保存后清除"
+                    : effectiveIntentConfig.has_api_key
+                      ? "已配置"
+                      : "未配置"}
               </Text>
-            </Pressable>
+              <Pressable
+                disabled={intentBusy}
+                onPress={() => {
+                  const nextClear = !intentClearAPIKey;
+                  setIntentClearAPIKey(nextClear);
+                  if (nextClear) {
+                    setIntentAPIKey("");
+                  }
+                  setIntentFormError("");
+                }}
+                style={({ pressed }) =>
+                  buttonFeedback(
+                    [
+                      styles.intentKeyClearBtn,
+                      intentClearAPIKey && styles.modelActionDanger,
+                      intentBusy && styles.disabledButton,
+                    ],
+                    pressed,
+                  )
+                }
+              >
+                <Text style={styles.intentKeyClearBtnText}>
+                  {intentClearAPIKey ? "取消清除" : "清除密钥"}
+                </Text>
+              </Pressable>
+            </View>
           </View>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!intentBusy}
+            onChangeText={(value) => {
+              setIntentAPIKey(value);
+              if (value.trim()) {
+                setIntentClearAPIKey(false);
+              }
+              setIntentFormError("");
+            }}
+            placeholder={
+              intentClearAPIKey
+                ? "已标记清除；输入新密钥将覆盖"
+                : effectiveIntentConfig.has_api_key
+                  ? "留空保留现有密钥，输入新值可更新"
+                  : "输入 Jev API 密钥（不会回显）"
+            }
+            placeholderTextColor={palette.ink3}
+            secureTextEntry
+            style={styles.input}
+            value={intentAPIKey}
+          />
           <Text style={styles.generationMeta}>
-            安全策略：服务端仅返回 has_api_key，绝不在 UI、本地存储或日志中回显密钥。编辑框留空表示保留旧密钥；点击「清除密钥」并保存会显式发送 clear_api_key=true。
+            密钥仅保存在服务端且不会回显；留空保存将保留现有密钥，点击「清除密钥」并保存后移除。
           </Text>
         </View>
 
@@ -2454,10 +2315,10 @@ export function SettingsPanel({
         </View>
 
         {/* Confidence Thresholds */}
-        <View style={wideLayout ? [styles.row, styles.generationDefaultsRow] : styles.sectionStack}>
-          <View style={[styles.generationField, wideLayout && styles.flex]}>
+        <View style={styles.thresholdGrid}>
+          <View style={[styles.generationField, styles.thresholdCol]}>
             <View style={styles.generationFieldHeader}>
-              <Text style={styles.generationLabel}>规划阈值 (plan_confidence)</Text>
+              <Text style={styles.generationLabel}>规划阈值</Text>
               <Text style={styles.generationMeta}>默认 0.55</Text>
             </View>
             <TextInput
@@ -2468,18 +2329,16 @@ export function SettingsPanel({
                 setIntentFormError("");
               }}
               placeholder="0.55"
-              placeholderTextColor={palette.ink4}
+              placeholderTextColor={palette.ink3}
               style={styles.input}
               value={intentPlanConfidence}
             />
-            <Text style={styles.generationMeta}>
-              置信度 ≥ 该值时先生成计划 (plan_only)
-            </Text>
+            <Text style={styles.generationMeta}>≥ 该值先出计划</Text>
           </View>
 
-          <View style={[styles.generationField, wideLayout && styles.flex]}>
+          <View style={[styles.generationField, styles.thresholdCol]}>
             <View style={styles.generationFieldHeader}>
-              <Text style={styles.generationLabel}>直执阈值 (execute_confidence)</Text>
+              <Text style={styles.generationLabel}>直执阈值</Text>
               <Text style={styles.generationMeta}>默认 0.85</Text>
             </View>
             <TextInput
@@ -2490,13 +2349,11 @@ export function SettingsPanel({
                 setIntentFormError("");
               }}
               placeholder="0.85"
-              placeholderTextColor={palette.ink4}
+              placeholderTextColor={palette.ink3}
               style={styles.input}
               value={intentExecuteConfidence}
             />
-            <Text style={styles.generationMeta}>
-              置信度达到该阈值时，可按用户要求恢复已有计划。新计划仍需确认后执行。
-            </Text>
+            <Text style={styles.generationMeta}>≥ 该值恢复计划</Text>
           </View>
         </View>
 
@@ -2550,9 +2407,23 @@ export function SettingsPanel({
               buttonFeedback([styles.settingAction, intentBusy && styles.disabledButton], pressed)
             }
           >
-            <ButtonContent color={palette.ink1} text="恢复默认参数" />
+            <ButtonContent color={palette.ink1} text="恢复默认" />
           </Pressable>
+
+          {isJevConfigured ? (
+            <Pressable
+              disabled={intentBusy}
+              onPress={() => setJevConfigExpanded(false)}
+              style={({ pressed }) =>
+                buttonFeedback([styles.settingAction, intentBusy && styles.disabledButton], pressed)
+              }
+            >
+              <ButtonContent color={palette.ink2} text="收起" />
+            </Pressable>
+          ) : null}
         </View>
+        </>
+        )}
 
         {intentTestResult ? (
           <View
@@ -2589,8 +2460,12 @@ export function SettingsPanel({
           </Text>
         ) : null}
       </View>
+      ) : null}
+      </>
+      ) : null}
 
-      {/* 判断记录列表与详情 (Intent Traces) */}
+      {intentStrategy === "jev" && activeAutoPlanTab === "traces" ? (
+      /* 判断记录列表与详情 (Intent Traces) */
       <View style={styles.controlBlock}>
         <View style={styles.sectionStack}>
           <View>
@@ -2709,14 +2584,34 @@ export function SettingsPanel({
 
         {traceFilterMode === "custom" ? (
           <View style={styles.sectionStack}>
+            {matchedFilterSession ? (
+              <View style={styles.traceFilterMatchedRow}>
+                <Text numberOfLines={1} style={styles.traceFilterMatchedText}>
+                  已选会话：{matchedFilterSession.title || "未命名会话"} · #{shortID(matchedFilterSession.id)}
+                </Text>
+                <Pressable
+                  disabled={traceBusy}
+                  onPress={() => {
+                    setTraceCustomSessionID("");
+                    setSelectedTraceID("");
+                  }}
+                  style={({ pressed }) => buttonFeedback(styles.traceFilterClearBtn, pressed)}
+                >
+                  <Text style={styles.traceFilterClearText}>清空</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <View style={styles.row}>
               <TextInput
                 autoCapitalize="none"
                 autoCorrect={false}
+                onBlur={() => setTraceFilterFocused(false)}
                 onChangeText={setTraceCustomSessionID}
+                onFocus={() => setTraceFilterFocused(true)}
                 placeholder="输入要筛选的 session_id"
-                placeholderTextColor={palette.ink4}
-                style={[styles.input, styles.flex]}
+                placeholderTextColor={palette.ink3}
+                selection={!traceFilterFocused && traceCustomSessionID ? { start: 0, end: 0 } : undefined}
+                style={[styles.input, styles.flex, styles.traceSessionInput]}
                 value={traceCustomSessionID}
               />
               <Pressable
@@ -2732,11 +2627,15 @@ export function SettingsPanel({
                   )
                 }
               >
-                <ButtonContent color={palette.ink1} loading={intentTraceListLoading} text="按会话查询" />
+                <ButtonContent color={palette.ink1} loading={intentTraceListLoading} text="查询" />
               </Pressable>
             </View>
             {sessions.length > 0 ? (
-              <View style={styles.triggerRow}>
+              <ScrollView
+                contentContainerStyle={styles.traceSessionChipRow}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+              >
                 {sessions.slice(0, 8).map((sess) => {
                   const activeChip = traceCustomSessionID.trim() === sess.id;
                   return (
@@ -2748,18 +2647,18 @@ export function SettingsPanel({
                       }}
                       style={({ pressed }) =>
                         buttonFeedback(
-                          [styles.modelAction, activeChip && styles.modelActionActive],
+                          [styles.modelAction, styles.traceSessionChip, activeChip && styles.modelActionActive],
                           pressed,
                         )
                       }
                     >
-                      <Text style={styles.modelActionText}>
+                      <Text numberOfLines={1} style={styles.modelActionText}>
                         {sess.title ? `${sess.title.slice(0, 10)} ` : ""}#{shortID(sess.id)}
                       </Text>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             ) : null}
           </View>
         ) : null}
@@ -2817,53 +2716,41 @@ export function SettingsPanel({
                     }}
                     style={({ pressed }) => buttonFeedback(styles.intentTraceHeaderBtn, pressed)}
                   >
-                    <View style={styles.skillHeader}>
-                      <View style={styles.rowCompact}>
+                    <View style={styles.intentTraceTopRow}>
+                      <View style={styles.intentTraceBadges}>
                         <View style={[styles.intentStatusBadge, traceStatusBadgeStyle(trace.status, styles)]}>
-                          <Text style={styles.intentStatusBadgeText}>
+                          <Text numberOfLines={1} style={styles.intentStatusBadgeText}>
                             {traceStatusLabel(trace.status)}
                           </Text>
                         </View>
                         <View style={styles.intentRouteBadge}>
-                          <Text style={styles.intentRouteBadgeText}>
-                            处理方式：{intentActionLabel(trace.route || trace.action)}
-                          </Text>
-                        </View>
-                        <View style={styles.intentHttpBadge}>
-                          <Text style={styles.intentHttpBadgeText}>
-                            HTTP {trace.http_status || "-"}
+                          <Text numberOfLines={1} style={styles.intentRouteBadgeText}>
+                            {intentActionLabel(trace.route || trace.action)}
                           </Text>
                         </View>
                       </View>
-                      <Text style={styles.sessionTimeText}>
+                      <Text style={styles.intentTraceTimeText}>
                         {formatTraceTime(trace.created_at)} · {trace.duration_ms ?? 0} ms
                       </Text>
                     </View>
 
-                    <View style={styles.triggerRow}>
-                      <Text style={styles.triggerChip}>
-                        会话：{trace.session_id ? `#${shortID(trace.session_id)}` : "无(测试)"}
+                    <View style={styles.intentTraceSummaryRow}>
+                      <Text numberOfLines={1} style={styles.intentTraceConclusion}>
+                        {intentChoiceLabel(trace.choice)}
                       </Text>
-                      <Text style={styles.triggerChip}>
-                        请求：{trace.request_id ? `#${shortID(trace.request_id)}` : "-"}
+                      <Text style={styles.intentTraceConfidence}>
+                        {typeof trace.confidence === "number" ? `置信度 ${(trace.confidence * 100).toFixed(0)}%` : "置信度 -"}
                       </Text>
-                      <Text style={styles.triggerChip}>
-                        判断结果：{intentChoiceLabel(trace.choice)}
-                      </Text>
-                      <Text style={styles.triggerChip}>
-                        置信度：{" "}
-                        {typeof trace.confidence === "number" ? `${(trace.confidence * 100).toFixed(0)}%` : "-"}
-                      </Text>
-                      {trace.error_code ? (
-                        <Text style={[styles.triggerChip, styles.intentErrorChip]}>
-                          失败原因：{intentTraceErrorLabel(trace.status, trace.error_code, trace.response_body)}
-                        </Text>
-                      ) : null}
                     </View>
+                    {trace.error_code || (trace.status !== "succeeded" && trace.status !== "started" && !trace.choice) ? (
+                      <Text numberOfLines={2} style={styles.intentTraceErrorText}>
+                        {intentTraceErrorLabel(trace.status, trace.error_code, trace.response_body)}
+                      </Text>
+                    ) : null}
 
                     <View style={styles.intentTraceFooterRow}>
                       <Text numberOfLines={1} style={styles.skillPath}>
-                        记录 #{shortID(trace.trace_id)} · 模型： {trace.response_model || trace.requested_model || "-"}
+                        模型：{trace.response_model || trace.requested_model || "-"} · HTTP {trace.http_status || "-"}
                       </Text>
                       <View style={styles.rowCompact}>
                         <Text style={styles.checkpointToggle}>
@@ -2878,22 +2765,32 @@ export function SettingsPanel({
                     <View style={styles.intentTraceDetailBox}>
                       <View style={styles.contextSummaryHeader}>
                         <Text style={styles.compactTitle}>
-                          判断记录详情 (#{shortID(trace.trace_id)})
+                          判断详情 · #{formatReadableID(trace.trace_id)}
                         </Text>
-                        <Pressable
-                          disabled={detailLoading}
-                          onPress={() => onRequestIntentTraceDetail(trace.trace_id)}
-                          style={({ pressed }) =>
-                            buttonFeedback(
-                              [styles.modelAction, detailLoading && styles.disabledButton],
-                              pressed,
-                            )
-                          }
-                        >
-                          <Text style={styles.modelActionText}>
-                            {detailLoading ? "请求中..." : "刷新详情"}
-                          </Text>
-                        </Pressable>
+                        <View style={styles.rowCompact}>
+                          {detail.request_body || detail.response_body ? (
+                            <Pressable
+                              onPress={() => setRawPayloadTrace(detail)}
+                              style={({ pressed }) => buttonFeedback(styles.modelAction, pressed)}
+                            >
+                              <Text style={styles.modelActionText}>查看原始 JSON</Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            disabled={detailLoading}
+                            onPress={() => onRequestIntentTraceDetail(trace.trace_id)}
+                            style={({ pressed }) =>
+                              buttonFeedback(
+                                [styles.modelAction, detailLoading && styles.disabledButton],
+                                pressed,
+                              )
+                            }
+                          >
+                            <Text style={styles.modelActionText}>
+                              {detailLoading ? "请求中..." : "刷新详情"}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </View>
 
                       {detailLoading ? (
@@ -2915,10 +2812,10 @@ export function SettingsPanel({
                       ) : null}
 
                       <View style={styles.hashGrid}>
-                        <HashPill label="Trace ID" value={detail.trace_id} />
-                        <HashPill label="Session ID" value={detail.session_id || "无"} />
-                        <HashPill label="Request ID" value={detail.request_id || "无"} />
-                        <HashPill label="Base URL" value={detail.base_url} />
+                        <HashPill copyable kind="id" label="Trace ID" value={detail.trace_id} />
+                        <HashPill copyable kind="id" label="Session ID" value={detail.session_id || "无"} />
+                        <HashPill copyable kind="id" label="Request ID" value={detail.request_id || "无"} />
+                        <HashPill copyable fullWidth kind="url" label="Base URL" value={detail.base_url} />
                       </View>
 
                       <View style={styles.triggerRow}>
@@ -2945,9 +2842,28 @@ export function SettingsPanel({
                           <Text style={styles.compactBadge}>本轮输入</Text>
                         </View>
                         {requestView.input ? (
-                          <ScrollView nestedScrollEnabled style={styles.contextSummaryScroll}>
-                            <Text selectable style={styles.contextSummaryText}>{requestView.input}</Text>
-                          </ScrollView>
+                          <View style={styles.sectionStack}>
+                            <Text selectable style={styles.contextSummaryText}>
+                              {requestView.input.length > 320 && !expandedTraceInputs[trace.trace_id]
+                                ? `${requestView.input.slice(0, 320)}…`
+                                : requestView.input}
+                            </Text>
+                            {requestView.input.length > 320 ? (
+                              <Pressable
+                                onPress={() =>
+                                  setExpandedTraceInputs((current) => ({
+                                    ...current,
+                                    [trace.trace_id]: !current[trace.trace_id],
+                                  }))
+                                }
+                                style={({ pressed }) => buttonFeedback(styles.traceExpandInputBtn, pressed)}
+                              >
+                                <Text style={styles.checkpointToggle}>
+                                  {expandedTraceInputs[trace.trace_id] ? "收起全文" : "展开全文"}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
                         ) : (
                           <Text style={styles.contextSummaryEmpty}>
                             {detailLoading ? "正在读取用户请求…" : hasFullDetail ? "没有可显示的用户请求。" : "等待详情返回…"}
@@ -3011,8 +2927,17 @@ export function SettingsPanel({
           </View>
         ) : null}
       </View>
-        </>
       ) : null}
+
+      <JevRawPayloadModal
+        buttonFeedback={buttonFeedback}
+        onClose={() => setRawPayloadTrace(null)}
+        requestBody={rawPayloadTrace?.request_body}
+        responseBody={rawPayloadTrace?.response_body}
+        traceID={rawPayloadTrace?.trace_id || ""}
+        truncated={rawPayloadTrace?.response_truncated}
+        visible={Boolean(rawPayloadTrace)}
+      />
     </View>
   );
 
@@ -3100,7 +3025,17 @@ export function SettingsPanel({
       label: "模型与生成",
       rows: [
         { icon: "cpu" as const, key: "model" as const, label: "聊天模型", value: activeModel ? modelDisplayName(activeModel) : activeSession?.model || "" },
-        { icon: "image" as const, key: "imageModel" as const, label: "生图模型", value: imageModels.length ? `${imageModels.length} 个` : "未配置" },
+        {
+          icon: "image" as const,
+          key: "imageModel" as const,
+          label: "生图模型",
+          value: imageModelSummaryValue({
+            connected,
+            count: imageModels.length,
+            loaded: imageModelLoaded,
+            loading: imageModelLoading,
+          }),
+        },
         { icon: "sliders" as const, key: "generation" as const, label: "生成参数与回复风格" },
       ],
     },
@@ -3282,15 +3217,84 @@ function CheckpointSection({ title, lines }: { title: string; lines?: string[] }
   );
 }
 
-function HashPill({ label, value }: { label: string; value?: string }) {
+function HashPill({
+  copyable = false,
+  fullWidth = false,
+  kind = "hash",
+  label,
+  value,
+}: {
+  copyable?: boolean;
+  fullWidth?: boolean;
+  kind?: "hash" | "id" | "url";
+  label: string;
+  value?: string;
+}) {
   const styles = useThemedStyles(createStyles);
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!value) {
     return null;
   }
+
+  const trimmed = value.trim();
+  const formatted = kind === "url" ? formatReadableBaseURL(trimmed) : formatReadableID(trimmed);
+  const canExpand = trimmed !== formatted && trimmed !== "无" && trimmed !== "-";
+  const canCopy = copyable && Boolean(trimmed) && trimmed !== "无" && trimmed !== "-";
+
+  const handleCopy = async () => {
+    if (!canCopy) {
+      return;
+    }
+    const ok = await copyToClipboard(trimmed);
+    if (!ok) {
+      return;
+    }
+    setCopied(true);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopied(false);
+    }, 1500);
+  };
+
   return (
-    <View style={styles.hashPill}>
-      <Text style={styles.hashLabel}>{label}</Text>
-      <Text numberOfLines={1} style={styles.hashValue}>{shortHash(value)}</Text>
+    <View style={[styles.hashPill, fullWidth && styles.hashPillFull]}>
+      <Pressable
+        disabled={!canExpand}
+        onPress={() => setExpanded((prev) => !prev)}
+        style={styles.hashContent}
+      >
+        <Text style={styles.hashLabel}>{label}</Text>
+        <Text
+          numberOfLines={expanded ? undefined : 1}
+          selectable={expanded}
+          style={[styles.hashValue, kind === "url" && styles.hashValueMono]}
+        >
+          {expanded ? trimmed : formatted}
+        </Text>
+      </Pressable>
+      {canCopy ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={() => void handleCopy()}
+          style={styles.hashCopyBtn}
+        >
+          <Text style={styles.hashCopyText}>{copied ? "已复制" : "复制"}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -3346,36 +3350,6 @@ function planStatusLabel(status?: string) {
     case "failed": return "失败";
     case "canceled": return "已取消";
     default: return "空";
-  }
-}
-
-function modelProtocolHelp(protocol: ModelProtocol) {
-  switch (protocol) {
-    case "openai-chat-completions":
-      return "服务地址填写 API 根地址，例如 https://api.example.com/v1，不要填写 /chat/completions。";
-    case "anthropic-messages":
-      return "服务地址可留空使用 Anthropic 官方地址；自定义地址填写服务根地址。需要 API 密钥。";
-    case "google-generative-ai":
-      return "使用 Google 官方生成式 AI 地址，当前不支持自定义服务地址。需要 API 密钥。";
-    case "mistral-chat":
-      return "服务地址可留空使用 Mistral 官方地址；自定义地址填写服务根地址。需要 API 密钥。";
-    case "ollama-chat":
-      return "填写 Ollama 服务根地址，例如 http://127.0.0.1:11434，不要填写 /v1 或 /chat/completions。";
-  }
-}
-
-function modelProtocolPlaceholder(protocol: ModelProtocol) {
-  switch (protocol) {
-    case "openai-chat-completions":
-      return "例如 https://api.example.com/v1";
-    case "anthropic-messages":
-      return "可留空，或 https://api.anthropic.com";
-    case "google-generative-ai":
-      return "Google Gemini 不需要填写";
-    case "mistral-chat":
-      return "可留空，或 https://api.mistral.ai";
-    case "ollama-chat":
-      return "例如 http://127.0.0.1:11434";
   }
 }
 
@@ -3836,8 +3810,8 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     paddingVertical: 2,
   },
   modelChip: {
-    backgroundColor: palette.well,
-    borderColor: palette.transparent,
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairline,
     borderRadius: radius.md - 2,
     borderWidth: 1,
     flexGrow: 1,
@@ -3853,13 +3827,17 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderTopWidth: 1,
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 5,
+    gap: 6,
     marginTop: 8,
     paddingTop: 8,
   },
   modelAction: {
     backgroundColor: palette.well,
-    borderRadius: radius.xs + 2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 32,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
@@ -3870,11 +3848,13 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
   },
   modelActionDanger: {
     backgroundColor: palette.errWash,
-    borderColor: palette.hairline,
-    borderRadius: radius.xs,
+    borderColor: palette.errBorder,
+    borderRadius: radius.sm,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
+    justifyContent: "center",
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   modelActionText: {
     color: palette.ink1,
@@ -4145,11 +4125,23 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     gap: 8,
     minHeight: 36,
     minWidth: 146,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  hashPillFull: {
+    flexBasis: "100%",
+    width: "100%",
+  },
+  hashContent: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    gap: 6,
+    minWidth: 0,
   },
   hashLabel: {
     color: palette.ink2,
+    flexShrink: 0,
     fontSize: font.caption,
     fontWeight: weight.semibold,
     textTransform: "uppercase",
@@ -4160,6 +4152,24 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     fontSize: font.label,
     fontWeight: weight.semibold,
     minWidth: 0,
+  },
+  hashValueMono: {
+    fontFamily: "monospace",
+    fontSize: font.caption,
+  },
+  hashCopyBtn: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  hashCopyText: {
+    color: palette.cyan,
+    fontSize: font.micro,
+    fontWeight: weight.semibold,
   },
   contextNote: {
     backgroundColor: palette.surface1,
@@ -4556,16 +4566,22 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     alignItems: "center",
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 4,
+    gap: 6,
   },
   sessionRenameButton: {
+    alignItems: "center",
+    backgroundColor: palette.surface2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
     justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 8,
+    minHeight: 30,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   sessionRenameText: {
     color: palette.brandLight,
-    fontSize: font.label,
+    fontSize: font.caption,
     fontWeight: weight.semibold,
   },
   sessionStreamList: {
@@ -4573,13 +4589,12 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     marginTop: 4,
   },
   sessionStreamCard: {
-    alignItems: "center",
     backgroundColor: palette.surface1,
     borderColor: palette.hairline,
     borderRadius: radius.md,
     borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
+    flexDirection: "column",
+    gap: 8,
     padding: 10,
     ...shadow.float,
   },
@@ -4588,9 +4603,8 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderLeftColor: palette.brandDeep,
     borderLeftWidth: 5,
   },
-  sessionStreamLeft: {
+  sessionStreamTopRow: {
     alignItems: "center",
-    flex: 1,
     flexDirection: "row",
     gap: 10,
     minWidth: 0,
@@ -4599,6 +4613,7 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     alignItems: "center",
     backgroundColor: palette.well,
     borderRadius: radius.sm,
+    flexShrink: 0,
     height: 34,
     justifyContent: "center",
     width: 34,
@@ -4628,6 +4643,7 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     color: palette.ink1,
     fontSize: font.body,
     fontWeight: weight.semibold,
+    lineHeight: 20,
   },
   sessionStreamMeta: {
     color: palette.ink2,
@@ -4635,24 +4651,31 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     fontWeight: weight.regular,
     marginTop: 2,
   },
-  sessionStreamRight: {
-    alignItems: "flex-end",
-    flexShrink: 0,
-    gap: 4,
-    marginLeft: 8,
+  sessionStreamFooterRow: {
+    alignItems: "center",
+    borderTopColor: palette.hairline,
+    borderTopWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingTop: 6,
   },
   sessionTimeText: {
     color: palette.ink2,
     fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
     fontWeight: weight.regular,
   },
   streamDeleteBtn: {
+    alignItems: "center",
     backgroundColor: palette.errWash,
-    borderColor: palette.hairline,
+    borderColor: palette.errBorder,
     borderRadius: radius.xs,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    justifyContent: "center",
+    minHeight: 30,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   streamDeleteBtnText: {
     color: palette.ink1,
@@ -4815,16 +4838,208 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     borderColor: palette.hairline,
     borderRadius: radius.md,
     borderWidth: 1,
-    gap: 8,
+    gap: 6,
     padding: 10,
   },
   intentTraceCardActive: {
     borderLeftColor: palette.brandDeep,
-    borderLeftWidth: 6,
+    borderLeftWidth: 4,
     ...shadow.float,
   },
   intentTraceHeaderBtn: {
+    gap: 6,
+  },
+  intentTraceSummaryRow: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
+    justifyContent: "space-between",
+  },
+  intentTraceConclusion: {
+    color: palette.ink1,
+    flexShrink: 1,
+    fontSize: font.body,
+    fontWeight: weight.semibold,
+  },
+  intentTraceConfidence: {
+    color: palette.ink2,
+    flexShrink: 0,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.medium,
+  },
+  intentTraceErrorText: {
+    color: palette.err,
+    fontSize: font.caption,
+    lineHeight: 17,
+  },
+  autoPlanHeroCard: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairline,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 10,
+    padding: 12,
+    ...shadow.float,
+  },
+  autoPlanHeroTop: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  autoPlanHeroTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+  autoPlanHeroAction: {
+    flexShrink: 0,
+  },
+  autoPlanOverviewGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  autoPlanOverviewChip: {
+    alignItems: "center",
+    backgroundColor: palette.well,
+    borderColor: palette.hairline,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  autoPlanOverviewLabel: {
+    color: palette.ink3,
+    fontSize: font.caption,
+    fontWeight: weight.medium,
+  },
+  autoPlanOverviewValue: {
+    color: palette.ink1,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.semibold,
+  },
+  intentKeyHeaderActions: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 0,
+    gap: 8,
+  },
+  intentKeyClearBtn: {
+    backgroundColor: palette.surface2,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  intentKeyClearBtnText: {
+    color: palette.ink1,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  traceFilterMatchedRow: {
+    alignItems: "center",
+    backgroundColor: palette.brandWash,
+    borderColor: palette.brandDeep,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  traceFilterMatchedText: {
+    color: palette.ink1,
+    flex: 1,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+    minWidth: 0,
+  },
+  traceFilterClearBtn: {
+    backgroundColor: palette.surface1,
+    borderColor: palette.hairlineStrong,
+    borderRadius: radius.xs,
+    borderWidth: 1,
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  traceFilterClearText: {
+    color: palette.ink2,
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  traceSessionInput: {
+    fontFamily: "monospace",
+    fontSize: font.label,
+  },
+  traceSessionChipRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    paddingVertical: 2,
+  },
+  traceSessionChip: {
+    flexShrink: 0,
+  },
+  traceExpandInputBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 2,
+  },
+  jevConfigSummaryBox: {
+    backgroundColor: palette.well,
+    borderColor: palette.hairline,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  jevConfigSummaryLine: {
+    color: palette.ink1,
+    fontFamily: "monospace",
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  jevConfigSummaryMeta: {
+    color: palette.ink2,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+  },
+  thresholdGrid: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  thresholdCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  intentTraceTopRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    justifyContent: "space-between",
+  },
+  intentTraceBadges: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 1,
+    flexWrap: "wrap",
+    gap: 6,
+    minWidth: 0,
+  },
+  intentTraceTimeText: {
+    color: palette.ink2,
+    flexShrink: 0,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+    fontWeight: weight.regular,
   },
   intentStatusBadge: {
     borderColor: palette.hairline,
@@ -4886,13 +5101,13 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
     justifyContent: "space-between",
   },
   intentTraceDetailBox: {
-    backgroundColor: palette.surface1,
-    borderColor: palette.hairline,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    backgroundColor: palette.surface2,
+    borderTopColor: palette.hairline,
+    borderTopWidth: 1,
+    borderRadius: radius.sm,
     gap: 10,
-    padding: 12,
-    marginTop: 4,
+    marginTop: 2,
+    padding: 10,
   },
   intentCodeText: {
     color: palette.ink1,

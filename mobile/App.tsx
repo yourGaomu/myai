@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { OverlayPortalHost, OverlayPortalProvider } from "./src/components/common/OverlayPortal";
 import { StartupLoadingOverlay } from "./src/components/startup/StartupLoadingOverlay";
 import { OtaUpdateManager } from "./src/components/updates/OtaUpdateManager";
 import { MotionProvider } from "./src/hooks/useMotionConfig";
@@ -17,9 +18,12 @@ export default function App() {
       <ThemeProvider>
         <WallpaperProvider>
           <MotionProvider>
-            <MobileAppScreen />
-            <StartupLoadingOverlay onDone={finishStartup} visible={startupVisible} />
-            <OtaUpdateManager />
+            <OverlayPortalProvider>
+              <MobileAppScreen />
+              <OverlayPortalHost />
+              <StartupLoadingOverlay onDone={finishStartup} visible={startupVisible} />
+              <OtaUpdateManager />
+            </OverlayPortalProvider>
           </MotionProvider>
         </WallpaperProvider>
       </ThemeProvider>

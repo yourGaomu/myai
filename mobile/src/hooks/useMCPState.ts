@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
 
 import type {
-  ErrorPayload, MCPDetailPayload, MCPDetailResultPayload, MCPListResultPayload, MCPReloadResultPayload,
-  MCPServerSummary, MCPToolSchemaSummary, MCPToolSummary, RelayMessage, SessionSummary,
+  ErrorPayload, MCPDetailPayload, MCPDetailResultPayload, MCPListResultPayload, MCPManageAction,
+  MCPManagePayload, MCPManageResultPayload, MCPManagedServerInput, MCPManagedServerSummary,
+  MCPReloadResultPayload, MCPServerSummary, MCPToolSchemaSummary, MCPToolSummary, RelayMessage, SessionSummary,
 } from "../protocol";
 import type { RelayScope } from "../types/app";
 import { newRequestID } from "../utils/ids";
 
-const requestPrefixes = { mcp_list: "mcp-list-", mcp_reload: "mcp-reload-", mcp_detail: "mcp-detail-" };
+const requestPrefixes = { mcp_list: "mcp-list-", mcp_reload: "mcp-reload-", mcp_detail: "mcp-detail-", mcp_manage: "mcp-manage-" };
 type Operation = keyof typeof requestPrefixes;
 type SendEnvelope = (type: Operation, overrides: Partial<RelayMessage>) => boolean;
 type Request = {
@@ -16,6 +17,7 @@ type Request = {
   deadline: number;
   timer: ReturnType<typeof setTimeout>;
   detail?: { serverName: string; sessionID: string; cursor?: string; listRevision?: number };
+  manageAction?: MCPManageAction;
 };
 
 export type MCPInventory = {
@@ -32,11 +34,19 @@ export type MCPDetail = {
   status: "loading" | "ready" | "unsupported" | "timeout" | "error" | "changed";
 };
 
+export type MCPManagement = {
+  servers: MCPManagedServerSummary[];
+  status: "idle" | "loading" | "ready" | "error" | "timeout";
+  busy: boolean;
+  message: string;
+};
+
 type MCPState = {
   inventory: MCPInventory;
   detail: MCPDetail | null;
   reloading: boolean;
   reloadMessage: string;
+  management: MCPManagement;
 };
 
 const initialState: MCPState = {
@@ -44,8 +54,9 @@ const initialState: MCPState = {
   detail: null,
   reloading: false,
   reloadMessage: "",
+  management: { servers: [], status: "idle", busy: false, message: "" },
 };
-const timeouts = { mcp_list: 15_000, mcp_reload: 60_000, mcp_detail: 15_000 };
+const timeouts = { mcp_list: 15_000, mcp_reload: 60_000, mcp_detail: 15_000, mcp_manage: 60_000 };
 const reloadFailed = "MCP 重载失败，请检查电脑端 Agent 后重试。";
 
 function isOperation(value: unknown): value is Operation {
@@ -61,6 +72,21 @@ function isServerSummary(value: unknown): value is MCPServerSummary {
   return typeof server?.name === "string" &&
     (server.state === "loaded" || server.state === "disabled" || server.state === "unavailable") &&
     isCount(server.inventory_tool_count) && isCount(server.exposed_tool_count);
+}
+
+function isManagedServerSummary(value: unknown): value is MCPManagedServerSummary {
+  const server = value as MCPManagedServerSummary | undefined;
+  return !!server && typeof server.name === "string" && typeof server.url === "string" &&
+    typeof server.enabled === "boolean" && ["read", "write", "execute"].includes(server.permission) &&
+    ["none", "bearer", "header"].includes(server.authentication) &&
+    (server.header_name === undefined || typeof server.header_name === "string") &&
+    typeof server.credential_configured === "boolean";
+}
+function isManageResult(value: unknown): value is MCPManageResultPayload {
+  const result = value as MCPManageResultPayload | undefined;
+  return !!result && ["list", "test", "save", "set_enabled", "delete"].includes(result.action) &&
+    (result.servers === undefined || (Array.isArray(result.servers) && result.servers.every(isManagedServerSummary))) &&
+    (result.tool_count === undefined || isCount(result.tool_count)) && isOptionalString(result.message);
 }
 
 function isOptionalString(value: unknown) {
@@ -159,6 +185,7 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     cancel("mcp_list");
     cancel("mcp_reload");
     cancel("mcp_detail");
+    cancel("mcp_manage");
   }
 
   function syncScope() {
@@ -176,7 +203,8 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     } else if (previous && previous.connectionID !== current.connectionID) {
       const reloadMessage = pending.mcp_reload ? "中继连接中断，MCP 重载结果未确认。" : state.reloadMessage;
       clear();
-      update({ inventory: { ...state.inventory, status: "idle" }, detail: null, reloading: false, reloadMessage });
+      update({ inventory: { ...state.inventory, status: "idle" }, detail: null, reloading: false, reloadMessage,
+        management: { ...state.management, status: "idle", busy: false } });
     } else if (sessionID !== currentSessionID) {
       closeDetail();
       sessionPolicy = undefined;
@@ -204,6 +232,7 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     cancel(operation);
     if (operation === "mcp_list") setListStatus("timeout");
     else if (operation === "mcp_detail") setDetailStatus("timeout");
+    else if (operation === "mcp_manage") update({ management: { ...state.management, status: "timeout", busy: false, message: "MCP 管理请求超时，请刷新状态后重试。" } });
     else update({ reloading: false, reloadMessage: "等待 MCP 重载确认超时，请检查电脑端 Agent。" });
   }
 
@@ -240,6 +269,33 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     else update({ reloading: false, reloadMessage: "MCP 重载请求未发出。请在连接恢复后重试。" });
     return false;
   }
+
+  function startManage(payload: MCPManagePayload) {
+    const current = syncScope();
+    const operation: Operation = "mcp_manage";
+    if (pending[operation] || !current.connectionID) return false;
+    const id = requestPrefixes[operation] + newRequestID();
+    const timeout = timeouts[operation];
+    pending[operation] = {
+      id, scope: { ...current }, deadline: Date.now() + timeout, manageAction: payload.action,
+      timer: setTimeout(() => {
+        syncScope();
+        if (pending[operation]?.id === id) expire(operation);
+      }, timeout),
+    };
+    update({ management: { ...state.management, status: payload.action === "list" ? "loading" : state.management.status,
+      busy: true, message: "" } });
+    if (sendEnvelope(operation, { request_id: id, payload })) return true;
+    cancel(operation);
+    update({ management: { ...state.management, status: "error", busy: false, message: "请求未发送，请检查 Relay 连接。" } });
+    return false;
+  }
+
+  function refreshManaged() { return startManage({ action: "list" }); }
+  function testManaged(server: MCPManagedServerInput) { return startManage({ action: "test", server }); }
+  function saveManaged(server: MCPManagedServerInput) { return startManage({ action: "save", server }); }
+  function setManagedEnabled(name: string, enabled: boolean) { return startManage({ action: "set_enabled", name, enabled }); }
+  function deleteManaged(name: string) { return startManage({ action: "delete", name }); }
 
   function openDetail(serverName: string) {
     const current = syncScope();
@@ -310,6 +366,7 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     const operation = message.type === "mcp_list_result" ? "mcp_list"
       : message.type === "mcp_reload_result" ? "mcp_reload"
       : message.type === "mcp_detail_result" ? "mcp_detail"
+      : message.type === "mcp_manage_result" ? "mcp_manage"
       : message.type === "error" ? ownedID ?? (isOperation(error?.request_type) ? error.request_type : undefined)
       : undefined;
     if (!operation) return false;
@@ -328,6 +385,26 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
       const target = (message.payload as MCPDetailResultPayload | undefined)?.server?.name;
       if (typeof target === "string" && target !== request.detail.serverName) return true;
     }
+    if (operation === "mcp_manage" && message.type === "mcp_manage_result") {
+      const payload = message.payload;
+      if (!isManageResult(payload) || payload.action !== request.manageAction) {
+        cancel(operation);
+        update({ management: { ...state.management, status: "error", busy: false, message: "MCP 管理响应格式无效。" } });
+        return true;
+      }
+      cancel(operation);
+      update({ management: {
+        servers: payload.servers ?? state.management.servers, status: "ready", busy: false,
+        message: payload.message ?? (payload.action === "test" ? `连接成功，发现 ${payload.tool_count ?? 0} 个工具。` : ""),
+      } });
+      if (["save", "set_enabled", "delete"].includes(payload.action)) {
+        closeDetail();
+        cancel("mcp_list");
+        start("mcp_list");
+        onReloaded?.();
+      }
+      return true;
+    }
     if (request.detail && message.type === "error") {
       // Detail errors can echo their server; relay-level and legacy errors may omit it.
       const target = (error as (ErrorPayload & { server_name?: string }) | undefined)?.server_name;
@@ -340,6 +417,9 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
       else if (operation === "mcp_detail") {
         if (error?.code === "mcp_catalog_changed") catalogChanged();
         else setDetailStatus(isUnsupported(error, operation) ? "unsupported" : "error");
+      } else if (operation === "mcp_manage") {
+        update({ management: { ...state.management, status: "error", busy: false,
+          message: error?.message || "MCP 管理请求失败。" } });
       } else update({ reloading: false, reloadMessage: reloadFailed });
     } else if (operation === "mcp_list") {
       const payload = message.payload as MCPListResultPayload | undefined;
@@ -379,6 +459,11 @@ export function createMCPRequests({ getScope, getSessionID, sendEnvelope, onChan
     refresh: () => start("mcp_list"),
     reload: () => start("mcp_reload"),
     retryDetail,
+    refreshManaged,
+    testManaged,
+    saveManaged,
+    setManagedEnabled,
+    deleteManaged,
     syncScope,
   };
 }

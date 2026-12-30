@@ -121,6 +121,8 @@ const (
 	TypeSkillListResult                  MessageType = "skill_list_result"
 	TypeSkillReload                      MessageType = "skill_reload"
 	TypeSkillReloadResult                MessageType = "skill_reload_result"
+	TypeSkillManage                      MessageType = "skill_manage"
+	TypeSkillManageResult                MessageType = "skill_manage_result"
 	TypePluginList                       MessageType = "plugin_list"
 	TypePluginListResult                 MessageType = "plugin_list_result"
 	TypePluginReload                     MessageType = "plugin_reload"
@@ -132,6 +134,8 @@ const (
 	TypeMCPListResult                    MessageType = "mcp_list_result"
 	TypeMCPReload                        MessageType = "mcp_reload"
 	TypeMCPReloadResult                  MessageType = "mcp_reload_result"
+	TypeMCPManage                        MessageType = "mcp_manage"
+	TypeMCPManageResult                  MessageType = "mcp_manage_result"
 	TypeAssetList                        MessageType = "asset_list"
 	TypeAssetListResult                  MessageType = "asset_list_result"
 	TypeKnowledgeCatalogList             MessageType = "knowledge_catalog_list"
@@ -634,6 +638,7 @@ type SessionSummary struct {
 	AgentMode      string      `json:"agent_mode,omitempty"`
 	PermissionMode string      `json:"permission_mode"`
 	ContextWindowK int         `json:"context_window_k"`
+	ReasoningLevel string      `json:"reasoning_level,omitempty"`
 	Usage          *TokenUsage `json:"usage,omitempty"`
 	LastUsage      *TokenUsage `json:"last_usage,omitempty"`
 	CurrentPlan    *Plan       `json:"current_plan,omitempty"`
@@ -794,12 +799,14 @@ type GenerationSettings struct {
 	Temperature     *float64 `json:"temperature"`
 	TopP            *float64 `json:"top_p"`
 	MaxOutputTokens *int     `json:"max_output_tokens"`
+	ReasoningLevel  *string  `json:"reasoning_level,omitempty"`
 }
 
 type ResolvedGenerationSettings struct {
 	Temperature     float64 `json:"temperature"`
 	TopP            float64 `json:"top_p"`
 	MaxOutputTokens int     `json:"max_output_tokens"`
+	ReasoningLevel  string  `json:"reasoning_level,omitempty"`
 }
 
 type SessionGenerationPreferences struct {
@@ -815,8 +822,9 @@ type SessionGenerationQueryPayload struct {
 }
 
 type SessionGenerationSetPayload struct {
-	SessionID string             `json:"session_id,omitempty"`
-	Settings  GenerationSettings `json:"settings"`
+	SessionID                string             `json:"session_id,omitempty"`
+	Settings                 GenerationSettings `json:"settings"`
+	PreserveNumericOverrides bool               `json:"preserve_numeric_overrides,omitempty"`
 }
 
 type SessionStyleSetPayload struct {

@@ -38,7 +38,7 @@ export function ChangeDetailPanel({ changeDiff, historyDiff }: Props) {
   if (historyDiff) {
     const files = historyDiff.files || [];
     return (
-      <ScrollView showsVerticalScrollIndicator={false} style={styles.historyScroll}>
+      <ScrollView contentContainerStyle={styles.historyContent} showsVerticalScrollIndicator={false} style={styles.historyScroll}>
         <Text style={list.hint}>
           快照 {shortID(historyDiff.checkpoint_id)} · {files.length} 个文件
           {historyDiff.message && files.length > 0 ? ` · ${historyDiff.message}` : ""}
@@ -82,6 +82,7 @@ const makeStyles = ({ palette }: AppTheme) =>
   StyleSheet.create({
     singleRoot: { flex: 1, minHeight: 0, paddingHorizontal: 16 },
     historyScroll: { flex: 1, paddingHorizontal: 16 },
+    historyContent: { paddingBottom: 20 },
     path: { color: palette.ink3, fontFamily: fontFamily.mono, fontSize: font.caption, lineHeight: 18, paddingBottom: 6, paddingTop: 4 },
     file: { borderTopColor: palette.hairline, borderTopWidth: 1, marginTop: 4, paddingTop: 12 },
     fileHead: { alignItems: "center", flexDirection: "row", gap: 10 },

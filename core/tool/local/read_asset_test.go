@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"myai/core/imageasset"
 	"myai/core/port/files"
 	toolruntime "myai/core/tool/runtimecontext"
 )
@@ -162,8 +163,39 @@ func TestScopedReadAssetChecksSessionAndReturnsImageReferenceWithoutFileBytes(t 
 		t.Fatal("image reference downloaded data or leaked private details")
 	}
 	output, err = tool.Call(rightSession, []byte(`{"asset_id":"asset-123","max_bytes":64}`))
-	if err != nil || !output.Truncated || strings.Contains(output.Content, "image_reference") || !strings.Contains(output.Content, "Image content was not provided") || downloader.request.AssetID != "" {
-		t.Fatalf("incorrect image limit handling: %+v %v", output, err)
+	if err != nil || output.Truncated || !strings.Contains(output.Content, "image_reference") || !strings.Contains(output.Content, "only an image reference") || downloader.request.AssetID != "" {
+		t.Fatalf("text max_bytes incorrectly limited image references: %+v %v", output, err)
+	}
+}
+
+func TestSubagentCanReadParentImageReferenceOverDefaultReadLimit(t *testing.T) {
+	asset := files.Asset{AssetID: "asset-parent-photo", FileName: "photo.jpg", ContentType: "image/jpeg", Size: 11 << 20}
+	downloader := &fakeAssetDownloader{}
+	lookup := func(_ context.Context, sessionID, assetID string) (files.Asset, error) {
+		if sessionID == "parent-session" && assetID == asset.AssetID {
+			return asset, nil
+		}
+		return files.Asset{}, files.ErrSessionAssetUnavailable
+	}
+	tool := NewReadAssetToolWithFiles(downloader, lookup)
+	ctx := toolruntime.WithExecution(t.Context(), toolruntime.Execution{
+		SessionID: "child-session", ParentSessionID: "parent-session", IsSubagent: true,
+	})
+	output, err := tool.Call(ctx, []byte(`{"asset_id":"asset-parent-photo"}`))
+	if err != nil || output.Truncated || strings.Contains(output.Content, "max_bytes") {
+		t.Fatalf("parent image reference was blocked by the text byte limit: %+v %v", output, err)
+	}
+	var result readAssetResult
+	if err := json.Unmarshal([]byte(output.Content), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.ImageReference || result.AssetID != asset.AssetID || downloader.request.AssetID != "" {
+		t.Fatalf("wrong image reference result: %+v download=%+v", result, downloader.request)
+	}
+	asset.Size = imageasset.MaxSourceBytes + 1
+	output, err = tool.Call(ctx, []byte(`{"asset_id":"asset-parent-photo"}`))
+	if err != nil || !output.Truncated || strings.Contains(output.Content, `"image_reference"`) || !strings.Contains(output.Content, "16 MiB image processing size limit") {
+		t.Fatalf("oversized image should explain the image processing limit: %+v %v", output, err)
 	}
 }
 
