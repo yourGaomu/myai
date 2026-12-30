@@ -1,12 +1,13 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { useEffect, useState } from "react";
 
 import { ButtonContent } from "../../common/ButtonContent";
 import { ConfirmModal } from "../../common/ConfirmModal";
 import { fontFamily, radius, weight } from "../../../constants/theme";
-import type { MCPDetail, MCPInventory } from "../../../hooks/useMCPState";
+import type { MCPDetail, MCPInventory, MCPManagement } from "../../../hooks/useMCPState";
 import { mcpTrustOutcomeUnclear, type MCPTrustControls } from "../../../hooks/useMCPTrust";
-import type { MCPServerSummary, MCPToolSchemaSummary, MCPToolSummary, MCPTrustService } from "../../../protocol";
+import type { MCPManagedServerInput, MCPServerSummary, MCPToolSchemaSummary, MCPToolSummary, MCPTrustService } from "../../../protocol";
 import { useAppTheme, useThemedStyles, type AppTheme } from "../../../theme/ThemeProvider";
 import type { ButtonFeedback } from "../../../types/ui";
 
@@ -22,6 +23,12 @@ export type MCPCatalogControls = {
   loadMoreDetail: () => void;
   retryDetail: () => void;
   trust: MCPTrustControls;
+  management: MCPManagement;
+  refreshManaged: () => void;
+  testManaged: (server: MCPManagedServerInput) => boolean;
+  saveManaged: (server: MCPManagedServerInput) => boolean;
+  setManagedEnabled: (name: string, enabled: boolean) => boolean;
+  deleteManaged: (name: string) => boolean;
 };
 
 type Props = MCPCatalogControls & { wide: boolean; connected: boolean; buttonFeedback: ButtonFeedback };
@@ -145,10 +152,21 @@ const trustPermission: Record<MCPTrustService["permission"], string> = {
 
 export function MCPCatalogSection({
   wide, connected, buttonFeedback, detail, inventory, loadMoreDetail, openDetail, openTool, refresh, reload,
-  reloading, reloadMessage, retryDetail, trust,
+  reloading, reloadMessage, retryDetail, trust, management, refreshManaged, testManaged, saveManaged,
+  setManagedEnabled, deleteManaged,
 }: Props) {
   const { palette } = useAppTheme();
   const styles = useThemedStyles(makeStyles);
+  const [name, setName] = useState("");
+  const [url, setURL] = useState("");
+  const [authentication, setAuthentication] = useState<MCPManagedServerInput["authentication"]>("bearer");
+  const [headerName, setHeaderName] = useState("X-API-Key");
+  const [apiKey, setAPIKey] = useState("");
+  const [permission, setPermission] = useState<NonNullable<MCPManagedServerInput["permission"]>>("execute");
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (connected && management.status === "idle") refreshManaged();
+  }, [connected, management.status, refreshManaged]);
   const action = (label: string, onPress: () => void, { busy = false, disabled = false, text = label } = {}) => (
     <Pressable
       accessibilityRole="button"
@@ -226,6 +244,10 @@ export function MCPCatalogSection({
   const approving = trust.pendingAction === "approve";
   const listing = trust.pendingAction === "list";
   const trustBusy = !!trust.pendingAction || !!review || reloading;
+  const managementServer: MCPManagedServerInput = { name: name.trim(), url: url.trim(), authentication,
+    ...(authentication === "header" ? { header_name: headerName.trim() } : {}), ...(authentication === "none" ? {} : { api_key: apiKey }), permission, enabled: true };
+  const managementFormValid = Boolean(connected && managementServer.name && managementServer.url &&
+    (authentication === "none" || (apiKey && (authentication !== "header" || headerName.trim()))));
   return (
     <View style={styles.section}>
       <View style={styles.card}>
@@ -238,6 +260,30 @@ export function MCPCatalogSection({
       </View>
       {reloadMessage ? <Status>{`${reloadMessage}${inventory.servers !== null && reloadMessage.startsWith("MCP 重载失败") ? " 现有列表仍可查看。" : ""}`}</Status> : null}
       {feedback ? <Status>{feedback}</Status> : null}
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>HTTP MCP 管理</Text>
+        <Text style={styles.meta}>添加远程 HTTP MCP，测试连接、启停和删除。凭据只保存在电脑 Agent 的私有配置中。</Text>
+        <View style={styles.actions}>{action("刷新已管理服务", refreshManaged, { busy: management.status === "loading", disabled: !connected || management.busy, text: "刷新服务" })}</View>
+        <TextInput accessibilityLabel="MCP 服务名称" autoCapitalize="none" onChangeText={setName} placeholder="服务名称" style={styles.input} value={name} />
+        <TextInput accessibilityLabel="MCP 服务 URL" autoCapitalize="none" autoCorrect={false} keyboardType="url" onChangeText={setURL} placeholder="https://example.com/mcp" style={styles.input} value={url} />
+        <Text style={styles.meta}>认证方式</Text>
+        <View style={styles.actions}>{(["none", "bearer", "header"] as const).map((mode) => action(mode === "none" ? "无认证" : mode === "bearer" ? "Bearer Token" : "自定义请求头", () => setAuthentication(mode), { disabled: management.busy, text: `${authentication === mode ? "✓ " : ""}${mode === "none" ? "无认证" : mode === "bearer" ? "Bearer Token" : "自定义请求头"}` }))}</View>
+        {authentication === "header" ? <TextInput accessibilityLabel="认证请求头名称" autoCapitalize="none" onChangeText={setHeaderName} placeholder="请求头名称" style={styles.input} value={headerName} /> : null}
+        {authentication !== "none" ? <TextInput accessibilityLabel="API Key 或 Token" autoCapitalize="none" autoCorrect={false} onChangeText={setAPIKey} placeholder={authentication === "bearer" ? "API Key / Bearer Token" : "请求头值"} secureTextEntry style={styles.input} value={apiKey} /> : null}
+        <Text style={styles.meta}>工具权限</Text>
+        <View style={styles.actions}>{(["read", "write", "execute"] as const).map((item) => action(`权限 ${item}`, () => setPermission(item), { disabled: management.busy, text: `${permission === item ? "✓ " : ""}${item}` }))}</View>
+        <View style={styles.actions}>
+          {action("测试 MCP 连接", () => testManaged(managementServer), { busy: management.busy, disabled: !managementFormValid || management.busy, text: "测试连接" })}
+          {action("保存并热加载 MCP", () => saveManaged(managementServer), { busy: management.busy, disabled: !managementFormValid || management.busy, text: "添加并热加载" })}
+        </View>
+        {management.message ? <Status>{management.message}</Status> : null}
+        {management.servers.map((server) => <View key={server.name} style={styles.managedServer}>
+          <Text style={styles.identifier}>{server.name}</Text><Text selectable style={styles.meta}>{server.url}</Text>
+          <Text style={styles.state}>{`${server.enabled ? "已启用" : "已停用"} · ${server.authentication === "none" ? "无认证" : server.authentication === "bearer" ? "Bearer Token" : `请求头 ${server.header_name ?? ""}`} · ${server.permission}`}</Text>
+          <Text style={styles.meta}>{server.credential_configured ? "凭据已保存（不显示密钥）" : "未配置凭据"}</Text>
+          <View style={styles.actions}>{action(server.enabled ? `停用 ${server.name}` : `启用 ${server.name}`, () => setManagedEnabled(server.name, !server.enabled), { busy: management.busy, disabled: !connected || management.busy, text: server.enabled ? "停用" : "启用" })}{action(`删除 ${server.name}`, () => setDeleteTarget(server.name), { disabled: !connected || management.busy, text: "删除" })}</View>
+        </View>)}
+      </View>
       <View style={[styles.rows, wide && styles.grid]}>
         {inventory.servers?.map((server) => connected ? (
           <Pressable
@@ -285,6 +331,7 @@ export function MCPCatalogSection({
         title="确认信任 HTTP MCP 服务"
         visible={Boolean(review)}
       />
+      <ConfirmModal confirmLabel="删除服务" danger message={deleteTarget ? `确认删除已管理的 MCP 服务“${deleteTarget}”？删除后会立即热加载。` : ""} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) deleteManaged(deleteTarget); setDeleteTarget(null); }} title="删除 MCP 服务" visible={Boolean(deleteTarget)} />
     </View>
   );
 }
@@ -309,4 +356,6 @@ const makeStyles = ({ palette }: AppTheme) => StyleSheet.create({
   meta: { color: palette.ink2, fontSize: 13, lineHeight: 19 },
   status: { color: palette.ink2, fontSize: 13, lineHeight: 19, paddingHorizontal: 2 },
   field: { paddingTop: 8, gap: 3, borderTopWidth: 1, borderColor: palette.hairline },
+  input: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: palette.hairlineStrong, borderRadius: radius.md, color: palette.ink1, backgroundColor: palette.surface2 },
+  managedServer: { paddingTop: 10, gap: 6, borderTopWidth: 1, borderColor: palette.hairline },
 });

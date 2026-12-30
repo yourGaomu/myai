@@ -397,6 +397,15 @@ func (a *Agent) readLoopWithConnectionContext(ctx, connectionCtx context.Context
 			}
 			continue
 		}
+		if message.Type == protocol.TypeSkillManage {
+			if err := protocol.ValidateSkillManageMessage(message); err != nil {
+				if writeErr := a.writeHandlerError(conn, message, err); writeErr != nil {
+					done <- writeErr
+					return
+				}
+				continue
+			}
+		}
 		if message.Type != protocol.TypeMCPTrustInternal {
 			fmt.Printf("relay message: type=%s request=%s\n", message.Type, message.RequestID)
 		}
@@ -549,6 +558,8 @@ func (a *Agent) handleRelayMessage(ctx context.Context, conn *websocket.Conn, me
 		return a.handleSkillList(ctx, conn, message)
 	case protocol.TypeSkillReload:
 		return a.handleSkillReload(ctx, conn, message)
+	case protocol.TypeSkillManage:
+		a.enqueueCatalogMutation(ctx, conn, message, a.handleSkillManage)
 	case protocol.TypePluginList:
 		return a.handlePluginList(ctx, conn, message)
 	case protocol.TypePluginReload:
@@ -559,6 +570,8 @@ func (a *Agent) handleRelayMessage(ctx context.Context, conn *websocket.Conn, me
 		return a.handleMCPDetail(conn, message)
 	case protocol.TypeMCPReload:
 		a.enqueueCatalogMutation(ctx, conn, message, a.handleMCPReload)
+	case protocol.TypeMCPManage:
+		a.enqueueCatalogMutation(ctx, conn, message, a.handleMCPManage)
 	case protocol.TypePluginEnable:
 		a.enqueueCatalogMutation(ctx, conn, message, func(ctx context.Context, conn *websocket.Conn, message protocol.Message) error {
 			return a.handlePluginToggle(ctx, conn, message, true)

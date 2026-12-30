@@ -358,6 +358,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request, role st
 			}
 			continue
 		}
+		if role == "client" && message.Type == protocol.TypeSkillManage && len(raw) > protocol.SkillManageMaxRequestBytes {
+			if err := writeError(peer, message, errors.New("skill management request is too large")); err != nil {
+				return
+			}
+			continue
+		}
 		if role == "client" && message.Type == protocol.TypeAssetImagePreview && len(raw) > protocol.AssetImagePreviewRequestMaxJSONBytes {
 			if err := writeError(peer, message, errors.New("image preview request is too large")); err != nil {
 				return
@@ -497,6 +503,10 @@ func (s *Server) handleAgentMessage(p *peer, remoteAddr string, message protocol
 		return s.forwardMCPDetail(p, message)
 	case protocol.TypeAssetUploadResult:
 		return s.forwardToClient(message)
+	case protocol.TypeMCPManageResult:
+		return s.forwardToClient(message)
+	case protocol.TypeSkillManageResult:
+		return s.forwardToClient(message)
 	case protocol.TypeUserQuestionListResult, protocol.TypeMCPListResult:
 		return s.forwardToClient(message)
 	case protocol.TypeAssistantDelta, protocol.TypeAssistantDone, protocol.TypeAgentRunStarted, protocol.TypeAgentRunEvent, protocol.TypeAgentRunCompleted, protocol.TypeAgentRunListResult, protocol.TypeToolCall, protocol.TypeToolResult, protocol.TypePermissionAsk, protocol.TypeSessionListResult, protocol.TypeSessionChanged, protocol.TypeSessionDeleteResult, protocol.TypeSessionRestoreResult, protocol.TypeSessionHistoryResult, protocol.TypeSessionHistoryMetaResult, protocol.TypeSessionHistoryDeltaResult, protocol.TypeSessionPermissionSetResult, protocol.TypeSessionModeSetResult, protocol.TypeSessionPlanExecuteUpdate, protocol.TypeSessionPlanExecuteResult, protocol.TypeSessionContextQueryResult, protocol.TypeSessionContextSetResult, protocol.TypeSessionRAGSetResult, protocol.TypeSessionGenerationQueryResult, protocol.TypeSessionGenerationSetResult, protocol.TypeSessionStyleSetResult, protocol.TypeSessionCompactResult, protocol.TypeSessionPauseResult, protocol.TypeModelListResult, protocol.TypeModelSwitchResult, protocol.TypeModelConfigAddResult, protocol.TypeModelConfigTestResult, protocol.TypeModelConfigMutationResult, protocol.TypeModelRouteGroupListResult, protocol.TypeModelRouteGroupMutationResult, protocol.TypeImageModelListResult, protocol.TypeImageModelConfigAddResult, protocol.TypeImageModelConfigTestResult, protocol.TypeImageModelConfigMutationResult, protocol.TypeSkillListResult, protocol.TypeSkillReloadResult, protocol.TypePluginListResult, protocol.TypePluginReloadResult, protocol.TypePluginMutationResult, protocol.TypeMCPReloadResult, protocol.TypeAssetListResult, protocol.TypeKnowledgeCatalogListResult, protocol.TypeKnowledgeCatalogMutationResult, protocol.TypeKnowledgeDocumentListResult, protocol.TypeKnowledgeDocumentMutationResult, protocol.TypeKnowledgeProfileListResult, protocol.TypeKnowledgeSearchPreviewResult, protocol.TypeKnowledgeSourceReadResult, protocol.TypeAIMemoryListResult, protocol.TypeAIMemoryMutationResult, protocol.TypeAIMemoryCandidateListResult, protocol.TypeAIMemoryCandidateMutationResult, protocol.TypeAIMemoryExtractionJobListResult, protocol.TypeAIMemoryExtractionJobRetryResult, protocol.TypeAIMemoryDreamRunResult, protocol.TypeAIMemoryDreamListResult, protocol.TypeSubagentDefinitionListResult, protocol.TypeSubagentDefinitionMutationResult, protocol.TypeSubagentTaskListResult, protocol.TypeSubagentTaskWaitResult, protocol.TypeSubagentTaskResult, protocol.TypeSubagentTaskResumeResult, protocol.TypeFileListResult, protocol.TypeFileReadResult, protocol.TypeChangesListResult, protocol.TypeChangeDiffResult, protocol.TypeChangeRevertResult, protocol.TypeHistoryListResult, protocol.TypeHistoryDiffResult, protocol.TypeHistoryRevertResult:
@@ -521,6 +531,30 @@ func (s *Server) handleClientMessage(p *peer, remoteAddr string, message protoco
 	switch message.Type {
 	case protocol.TypeMCPTrust:
 		return s.routeMCPTrust(p, remoteAddr, message)
+	case protocol.TypeMCPManage:
+		if len(message.Payload) > protocol.MCPManageMaxRequestBytes {
+			return errors.New("MCP management request is too large")
+		}
+		if err := s.checkClientToken(message.UserID, message.DeviceID, message.ClientToken); err != nil {
+			return err
+		}
+		if !s.registerClient(message.RequestID, message.Type, p, message.UserID, message.DeviceID, message.ClientToken, remoteAddr) {
+			return fmt.Errorf("client request id is already owned by another client: request=%s", message.RequestID)
+		}
+		s.registerClientConnection(p, message.UserID, message.DeviceID, message.ClientToken, remoteAddr)
+		return s.forwardToAgent(message)
+	case protocol.TypeSkillManage:
+		if err := protocol.ValidateSkillManageMessage(message); err != nil {
+			return err
+		}
+		if err := s.checkClientToken(message.UserID, message.DeviceID, message.ClientToken); err != nil {
+			return err
+		}
+		if !s.registerClient(message.RequestID, message.Type, p, message.UserID, message.DeviceID, message.ClientToken, remoteAddr) {
+			return fmt.Errorf("client request id is already owned by another client: request=%s", message.RequestID)
+		}
+		s.registerClientConnection(p, message.UserID, message.DeviceID, message.ClientToken, remoteAddr)
+		return s.forwardToAgent(message)
 	case protocol.TypeMCPTrustInternal, protocol.TypeMCPTrustResult:
 		return errors.New("invalid client mcp trust message type")
 	case protocol.TypeSessionRename:
@@ -767,6 +801,8 @@ func isTerminalResponseForRequest(requestType protocol.MessageType, responseType
 		return responseType == protocol.TypeSkillListResult
 	case protocol.TypeSkillReload:
 		return responseType == protocol.TypeSkillReloadResult
+	case protocol.TypeSkillManage:
+		return responseType == protocol.TypeSkillManageResult
 	case protocol.TypePluginList:
 		return responseType == protocol.TypePluginListResult
 	case protocol.TypePluginReload:

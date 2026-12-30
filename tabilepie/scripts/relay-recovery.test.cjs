@@ -855,6 +855,7 @@ test("narrow MCP settings interaction opens plain-text tool details, goes back, 
   let wide = false;
   const jsx = (type, props) => ({ type, props });
   const stubs = {
+    react: { useEffect: () => {}, useState: (value) => [value, () => {}] },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": {
       Pressable: "Pressable", Text: "Text", View: "View",

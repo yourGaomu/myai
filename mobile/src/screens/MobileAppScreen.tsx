@@ -59,6 +59,7 @@ import { useSessionRename } from "../hooks/useSessionRename";
 import { useSessionSettingsActions } from "../hooks/useSessionSettingsActions";
 import { useSessionGenerationState } from "../hooks/useSessionGenerationState";
 import { useSkillState } from "../hooks/useSkillState";
+import { useSkillActions } from "../hooks/useSkillActions";
 import { useSubagentActions } from "../hooks/useSubagentActions";
 import { useSubagentInspection } from "../hooks/useSubagentInspection";
 import { useSubagentState } from "../hooks/useSubagentState";
@@ -69,6 +70,7 @@ import { SubagentInspectionModal } from "../components/subagents/SubagentInspect
 import { ModelPickerSheet } from "../components/session/ModelPickerSheet";
 import { PermissionModePickerSheet } from "../components/session/PermissionModePickerSheet";
 import { ReasoningLevelPickerSheet } from "../components/session/ReasoningLevelPickerSheet";
+import { SubagentExecutionSheet } from "../components/subagents/SubagentExecutionSheet";
 import { IntentTraceDetailContext } from "../components/chat/IntentTraceCard";
 import { MobileMainContent } from "./MobileMainContent";
 import { MobileScreenShell } from "./MobileScreenShell";
@@ -340,6 +342,8 @@ function PairedWorkspace({
       setReasoningPickerVisible(false);
     }
   }, [viewMode]);
+  const [subagentExecutionVisible, setSubagentExecutionVisible] = useState(false);
+  useEffect(() => { setSubagentExecutionVisible(false); }, [sessionID]);
   const [sessionSheetContextFirst, setSessionSheetContextFirst] = useState(false);
   const [chatScrolled, setChatScrolled] = useState(false);
   const [chatNearHeader, setChatNearHeader] = useState(false);
@@ -468,6 +472,7 @@ function PairedWorkspace({
     closeDetail: closeMCPDetail,
     detail: mcpDetail,
     inventory: mcpInventory,
+    management: mcpManagement,
     loadMoreDetail: loadMoreMCPDetail,
     observeSessionPolicy: observeMCPPolicy,
     openDetail: openMCPDetail,
@@ -476,6 +481,11 @@ function PairedWorkspace({
     reloading: mcpReloading,
     reloadMessage: mcpMessage,
     refresh: requestMCPInventory,
+    refreshManaged: refreshManagedMCP,
+    testManaged: testManagedMCP,
+    saveManaged: saveManagedMCP,
+    setManagedEnabled: setManagedMCPEnabled,
+    deleteManaged: deleteManagedMCP,
     reload: reloadMCP,
     handleDisconnect: disconnectMCP,
     handleMessage: handleMCPMessage,
@@ -654,6 +664,7 @@ function PairedWorkspace({
     requestPlugins,
     reloadPlugins,
     reloadSkills,
+    manageSkill,
     requestDeletedSessions,
     requestSkills,
     requestSessionHistoryFull,
@@ -682,6 +693,12 @@ function PairedWorkspace({
     sessionIDRef,
     startPending,
     stopPending,
+  });
+  const { deleteSkill, importing: skillImporting, importSkill } = useSkillActions({
+    clientToken,
+    manageSkill,
+    relayScopeRef,
+    setMessage: setSkillMessage,
   });
   const getRenameScope = useCallback(() => {
     const scope = relayScopeRef.current;
@@ -1085,6 +1102,7 @@ function PairedWorkspace({
     applySessionSettings,
     applySessionGenerationPreferences,
     applySessionGenerationError: setSessionGenerationError,
+    setSkillMessage,
     clearSessionPendingRequest,
     markUserMessageQueued,
     markUserMessageDelivered,
@@ -1453,6 +1471,9 @@ function PairedWorkspace({
         onOpenContext={openContextSheet}
         onOpenMenu={() => setDrawerVisible(true)}
         onOpenSession={openSessionSheet}
+        onOpenSubagents={() => { setSubagentExecutionVisible(true); requestSubagentTasks(sessionID); }}
+        subagentCount={subagentTasks.length}
+        subagentRunningCount={runningSubagentCount}
         planMode={planMode}
         scrolled={chatScrolled}
         status={status}
@@ -1864,11 +1885,16 @@ function PairedWorkspace({
           onRefreshSessions: requestSessions,
           onRefreshSkills: requestSkills,
           onReloadSkills: reloadSkills,
+          onImportSkill: importSkill,
+          onDeleteSkill: deleteSkill,
+          skillImporting,
           onRefreshPlugins: requestPlugins,
           onReloadPlugins: reloadPlugins,
           mcp: {
-            detail: visibleMCPDetail, inventory: mcpInventory, loadMoreDetail: loadMoreMCPDetail,
+            detail: visibleMCPDetail, inventory: mcpInventory, management: mcpManagement, loadMoreDetail: loadMoreMCPDetail,
             openDetail: openMCPDetail, openTool: openMCPTool, refresh: requestMCPInventory,
+            refreshManaged: refreshManagedMCP, testManaged: testManagedMCP, saveManaged: saveManagedMCP,
+            setManagedEnabled: setManagedMCPEnabled, deleteManaged: deleteManagedMCP,
             reload: reloadMCP, reloading: mcpReloading, reloadMessage: mcpMessage, retryDetail: retryMCPDetail,
             trust: mcpTrust,
           },
@@ -1910,6 +1936,20 @@ function PairedWorkspace({
           unreadSessionIDs,
           userID,
         }}
+      />
+
+      <SubagentExecutionSheet
+        sessionID={sessionID}
+        tasks={subagentTasks}
+        events={subagentEvents}
+        visible={subagentExecutionVisible}
+        refreshing={pendingActions.subagents}
+        onDismiss={() => setSubagentExecutionVisible(false)}
+        onInspect={(taskID) => {
+          setSubagentExecutionVisible(false);
+          setTimeout(() => openInspection(taskID), 220);
+        }}
+        onRefresh={() => requestSubagentTasks(sessionID)}
       />
 
       {/* 2.0 子代理只读实时查看面板（不调用 LoadSession，不改变主会话 ID） */}

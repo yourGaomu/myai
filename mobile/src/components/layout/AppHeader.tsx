@@ -24,6 +24,9 @@ type Props = {
   onOpenContext: () => void;
   onOpenMenu: () => void;
   onOpenSession: () => void;
+  onOpenSubagents?: () => void;
+  subagentCount?: number;
+  subagentRunningCount?: number;
   planMode: boolean;
   scrolled?: boolean;
   status: string;
@@ -60,6 +63,9 @@ export function AppHeader({
   onOpenContext,
   onOpenMenu,
   onOpenSession,
+  onOpenSubagents,
+  subagentCount = 0,
+  subagentRunningCount = 0,
   planMode,
   scrolled = false,
   status,
@@ -152,6 +158,22 @@ export function AppHeader({
         </View>
 
         <View pointerEvents="box-none" style={styles.rightCluster}>
+          {subagentCount > 0 && onOpenSubagents ? (
+            <Pressable
+              accessibilityLabel={`子智能体任务 ${subagentCount} 个${subagentRunningCount > 0 ? `，${subagentRunningCount} 个执行中` : ""}`}
+              accessibilityRole="button"
+              onPress={onOpenSubagents}
+              style={({ pressed }) => [
+                styles.subagentPill,
+                subagentRunningCount > 0 && styles.subagentPillActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              {subagentRunningCount > 0 ? <PulseDot color={palette.brandLight} pulse size={6} /> : null}
+              <Feather color={subagentRunningCount > 0 ? palette.brandLight : palette.ink2} name="users" size={14} />
+              <Text style={styles.subagentText}>{subagentCount}</Text>
+            </Pressable>
+          ) : null}
           {contextUsage !== undefined ? (
             <Pressable
               accessibilityHint="打开上下文详情"
@@ -202,6 +224,22 @@ const makeStyles = ({ palette, shadow }: ReturnType<typeof useAppTheme>) =>
       flexDirection: "row",
       gap: 6,
     },
+    subagentPill: {
+      alignItems: "center",
+      backgroundColor: palette.floatingGlass,
+      borderColor: palette.floatingGlassBorder,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 5,
+      height: 42,
+      justifyContent: "center",
+      minWidth: 42,
+      paddingHorizontal: 9,
+      ...shadow.card,
+    },
+    subagentPillActive: { borderColor: palette.brandDeep, backgroundColor: palette.brandWash },
+    subagentText: { color: palette.ink1, fontSize: 12, fontWeight: weight.semibold },
     contextPill: {
       alignItems: "center",
       backgroundColor: palette.floatingGlass,

@@ -112,12 +112,11 @@ func (m *Manager) StartWatcher(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := os.MkdirAll(m.root, 0o755); err != nil {
+		return fmt.Errorf("create skill root: %w", err)
+	}
 	if err := m.Reload(ctx); err != nil {
-		// A missing root is a valid empty catalog. Other errors are retained and
-		// retried by the next prompt after the watcher is available.
-		if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+		return err
 	}
 
 	m.mu.Lock()

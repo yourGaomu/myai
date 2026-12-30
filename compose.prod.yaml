@@ -118,7 +118,7 @@ services:
       PERSISTENCE_OUTBOX_MAX_ENTRIES: ${PERSISTENCE_OUTBOX_MAX_ENTRIES:-}
       PERSISTENCE_OUTBOX_MAX_BYTES: ${PERSISTENCE_OUTBOX_MAX_BYTES:-}
       PERSISTENCE_OUTBOX_RETAIN_DONE: ${PERSISTENCE_OUTBOX_RETAIN_DONE:-}
-      SKILL_ROOT: ${SKILL_ROOT:-}
+      SKILL_ROOT: ${SKILL_ROOT:-/app/skills}
       SKILL_REGISTRY: ${SKILL_REGISTRY:-}
       MYAI_PYTHON_BIN: ${MYAI_PYTHON_BIN:-}
       SKILLHUB_BASH: ${SKILLHUB_BASH:-}
@@ -153,6 +153,9 @@ services:
     volumes:
       - ./config/application.yaml:/app/resource/application.yaml:ro
       - ${MYAI_WORKSPACE_PATH:-./workspace}:/workspace
+      # Preserve user-imported Skills across Agent container rebuilds. Docker
+      # seeds a new named volume from the packaged /app/skills directory.
+      - agent-skills:/app/skills
       - agent-history:/var/lib/myai/history
       - agent-user-config:/home/myai/.config/myai
     networks:
@@ -160,6 +163,7 @@ services:
 
 volumes:
   agent-history:
+  agent-skills:
   agent-user-config:
 
 networks:

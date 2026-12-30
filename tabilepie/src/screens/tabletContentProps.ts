@@ -147,6 +147,9 @@ export type SettingsContentProps = {
   onRefreshSessions: () => void;
   onRefreshSkills: () => void;
   onReloadSkills: () => void;
+  onImportSkill: () => void;
+  onDeleteSkill: (path: string) => void;
+  skillImporting: boolean;
   onRefreshPlugins: () => void;
   onReloadPlugins: () => void;
   mcp: MCPCatalogControls;

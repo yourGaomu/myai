@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -62,6 +63,61 @@ func (a *Agent) handleSkillReload(ctx context.Context, conn *websocket.Conn, mes
 		return err
 	}
 	return a.writeRemoteMessage(conn, protocol.TypeSkillReloadResult, message.RequestID, message.SessionID, payload)
+}
+
+func (a *Agent) handleSkillManage(ctx context.Context, conn *websocket.Conn, message protocol.Message) error {
+	if a.chatService == nil {
+		return errors.New("skill management is unavailable on this Agent")
+	}
+	if err := protocol.ValidateSkillManageMessage(message); err != nil {
+		return err
+	}
+	payload, err := protocol.DecodePayload[protocol.SkillManagePayload](message)
+	if err != nil {
+		return err
+	}
+	a.catalogMu.Lock()
+	defer a.catalogMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	root := a.chatService.SkillRoot()
+	var name string
+	switch payload.Action {
+	case "import":
+		archive, err := base64.StdEncoding.DecodeString(payload.ArchiveBase64)
+		if err != nil {
+			return errors.New("skill archive encoding is invalid")
+		}
+		name, err = skill.ImportZIP(root, archive, payload.Overwrite)
+		if err != nil {
+			return err
+		}
+	case "delete":
+		if err := skill.RemoveSkill(root, payload.Path); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unsupported skill management action %q", payload.Action)
+	}
+
+	skills, err := a.chatService.ReloadSkills(ctx, "remote_"+payload.Action)
+	if err != nil {
+		return fmt.Errorf("skill files were changed but reload failed: %w", err)
+	}
+	messageText := fmt.Sprintf("已导入技能 %s，共加载 %d 个技能。", name, len(skills))
+	if payload.Action == "delete" {
+		messageText = fmt.Sprintf("技能已删除，共加载 %d 个技能。", len(skills))
+	}
+	result := protocol.SkillManageResultPayload{
+		Action:  payload.Action,
+		Root:    filepath.ToSlash(root),
+		Skills:  skillSummaries(root, skills),
+		Count:   len(skills),
+		Message: messageText,
+	}
+	return a.writeRemoteMessage(conn, protocol.TypeSkillManageResult, message.RequestID, message.SessionID, result)
 }
 
 func (a *Agent) handlePluginList(ctx context.Context, conn *websocket.Conn, message protocol.Message) error {
@@ -211,6 +267,123 @@ func (a *Agent) handleMCPReload(ctx context.Context, conn *websocket.Conn, messa
 		Reloaded: true,
 		Message:  "MCP servers reloaded.",
 	})
+}
+
+func (a *Agent) handleMCPManage(ctx context.Context, conn *websocket.Conn, message protocol.Message) error {
+	if len(message.Payload) > protocol.MCPManageMaxRequestBytes {
+		return errors.New("MCP management request is too large")
+	}
+	payload, err := protocol.DecodePayload[protocol.MCPManagePayload](message)
+	if err != nil || payload.Validate() != nil {
+		return errors.New("invalid MCP management request")
+	}
+	facade, ok := a.mcpManager.(mcpManagementFacade)
+	if !ok {
+		return errors.New("MCP management is unavailable on this Agent")
+	}
+	a.catalogMu.Lock()
+	defer a.catalogMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result := protocol.MCPManageResultPayload{Action: payload.Action}
+	switch payload.Action {
+	case "list":
+		servers, err := facade.ManagedMCPServers()
+		if err != nil {
+			return err
+		}
+		result.Servers = mcpManagedServerSummaries(servers)
+	case "test":
+		server := mcpManagedServerFromInput(*payload.Server)
+		count, err := facade.TestManagedMCPServer(ctx, server)
+		if err != nil {
+			return err
+		}
+		result.ToolCount = count
+		result.Message = fmt.Sprintf("连接成功，发现 %d 个工具。", count)
+	case "save":
+		if err := facade.SaveManagedMCPServer(ctx, mcpManagedServerFromInput(*payload.Server)); err != nil {
+			return err
+		}
+		servers, err := facade.ManagedMCPServers()
+		if err != nil {
+			return err
+		}
+		result.Servers = mcpManagedServerSummaries(servers)
+		result.Message = "MCP 服务已保存并热加载。"
+	case "set_enabled":
+		if err := facade.SetManagedMCPEnabled(ctx, payload.Name, *payload.Enabled); err != nil {
+			return err
+		}
+		servers, err := facade.ManagedMCPServers()
+		if err != nil {
+			return err
+		}
+		result.Servers = mcpManagedServerSummaries(servers)
+		if *payload.Enabled {
+			result.Message = "MCP 服务已启用并热加载。"
+		} else {
+			result.Message = "MCP 服务已停用。"
+		}
+	case "delete":
+		if err := facade.DeleteManagedMCPServer(ctx, payload.Name); err != nil {
+			return err
+		}
+		servers, err := facade.ManagedMCPServers()
+		if err != nil {
+			return err
+		}
+		result.Servers = mcpManagedServerSummaries(servers)
+		result.Message = "MCP 服务已删除。"
+	default:
+		return errors.New("invalid MCP management action")
+	}
+	return a.writeRemoteMessage(conn, protocol.TypeMCPManageResult, message.RequestID, message.SessionID, result)
+}
+
+func mcpManagedServerFromInput(input protocol.MCPManagedServerInput) mcp.ManagedServer {
+	server := mcp.ManagedServer{
+		Name: input.Name, URL: input.URL, Permission: input.Permission, TimeoutSeconds: 30, Disabled: !input.Enabled,
+	}
+	if server.Permission == "" {
+		server.Permission = "execute"
+	}
+	switch input.Authentication {
+	case "bearer":
+		value := strings.TrimSpace(input.APIKey)
+		if !strings.HasPrefix(strings.ToLower(value), "bearer ") {
+			value = "Bearer " + value
+		}
+		server.Headers = map[string]string{"Authorization": value}
+	case "header":
+		server.Headers = map[string]string{input.HeaderName: input.APIKey}
+	}
+	return server
+}
+
+func mcpManagedServerSummaries(servers []mcp.ManagedServer) []protocol.MCPManagedServerSummary {
+	result := make([]protocol.MCPManagedServerSummary, 0, len(servers))
+	for _, server := range servers {
+		permission := server.Permission
+		if permission == "" {
+			permission = "execute"
+		}
+		item := protocol.MCPManagedServerSummary{
+			Name: server.Name, URL: server.URL, Enabled: !server.Disabled, Permission: permission,
+			Authentication: "none", CredentialConfigured: len(server.Headers) > 0,
+		}
+		for name := range server.Headers {
+			if strings.EqualFold(name, "Authorization") {
+				item.Authentication = "bearer"
+				break
+			}
+			item.Authentication = "header"
+			item.HeaderName = name
+		}
+		result = append(result, item)
+	}
+	return result
 }
 
 func (a *Agent) handlePluginToggle(ctx context.Context, conn *websocket.Conn, message protocol.Message, enabled bool) error {

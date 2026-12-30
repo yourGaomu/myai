@@ -6,6 +6,7 @@ import { useAppTheme, useThemedStyles, type AppTheme } from "../../theme/ThemePr
 import type { AgentActivity } from "../../utils/agentActivity";
 import { activityStatusLabel, activityToMotionSlot } from "../../utils/motionRegistry";
 import { CharacterAvatar } from "../common/CharacterAvatar";
+import { PulseDot } from "../common/MotionEffects";
 import { HeaderIconButton } from "./ScreenHeader";
 
 type Props = {
@@ -22,6 +23,9 @@ type Props = {
   onToggleSessions: () => void;
   onToggleInspector: () => void;
   onNew: () => void;
+  onOpenSubagents?: () => void;
+  subagentCount?: number;
+  activeAgents?: number;
 };
 
 export function TabletWorkspaceTopBar(props: Props) {
@@ -48,6 +52,18 @@ export function TabletWorkspaceTopBar(props: Props) {
         </View>
       </Pressable>
       {!props.sessionsOpen && <HeaderIconButton accessibilityLabel="新对话" icon="edit" disabled={!props.connected} onPress={props.onNew} />}
+      {props.subagentCount && props.subagentCount > 0 && props.onOpenSubagents ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`子智能体任务 ${props.subagentCount} 个${props.activeAgents ? `，${props.activeAgents} 个执行中` : ""}`}
+          onPress={props.onOpenSubagents}
+          style={({ pressed }) => [styles.agentButton, props.activeAgents ? styles.agentButtonActive : null, pressed && styles.pressed]}
+        >
+          {props.activeAgents ? <PulseDot color={palette.brand} pulse size={6} /> : null}
+          <Feather name="users" color={props.activeAgents ? palette.brand : palette.ink2} size={17} />
+          <Text style={styles.agentCount}>{props.subagentCount}</Text>
+        </Pressable>
+      ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel={props.inspectorOpen ? "收起会话详情" : "展开会话详情"}
         onPress={props.onToggleInspector} style={({ pressed }) => [styles.control, props.inspectorOpen && styles.active, pressed && styles.pressed]}>
         <Feather name="columns" color={props.inspectorOpen ? palette.brand : palette.ink2} size={19}/>
@@ -65,6 +81,9 @@ const makeStyles = ({ palette, font }: AppTheme) => StyleSheet.create({
   meta: { color: palette.ink3, fontSize: 12, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   control: { width: 42, height: 42, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  agentButton: { minWidth: 42, height: 42, borderRadius: 13, paddingHorizontal: 8, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center" },
+  agentButtonActive: { backgroundColor: palette.brandWash },
+  agentCount: { color: palette.ink2, fontSize: 12, fontWeight: weight.semibold },
   active: { backgroundColor: palette.brandWash },
   pressed: { opacity: 0.68 },
 });

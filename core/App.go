@@ -183,6 +183,8 @@ type Application struct {
 	skillManager                *skill.Manager
 	hookManager                 *hook.Manager
 	mcpManager                  *mcp.Manager
+	mcpManagedStore             *mcp.ManagedStore
+	mcpManagedMu                sync.Mutex
 	mcpWorkspace                string
 	pluginManager               *pluginruntime.Manager
 	localCommandExecutor        executionport.CommandExecutor
@@ -1333,7 +1335,14 @@ func (app *Application) InitMCP() *mcp.Manager {
 		panic("cannot resolve MCP workspace")
 	}
 	app.mcpWorkspace = workspace
-	config := (appconfig.Mapper{}).MCPConfig(workspace, app.properties.MCP)
+	app.mcpManagedStore, err = mcp.NewManagedStore(workspace)
+	if err != nil {
+		panic(fmt.Errorf("init managed MCP store failed: %w", err))
+	}
+	config, err := app.mcpRuntimeConfig(app.properties.MCP)
+	if err != nil {
+		panic(fmt.Errorf("load managed MCP configuration failed: %w", err))
+	}
 	if app.mcpManager == nil {
 		app.mcpManager = mcp.NewManager(config)
 	}
@@ -1387,8 +1396,36 @@ func (app *Application) ReloadMCP(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	config := (appconfig.Mapper{}).MCPConfig(app.mcpWorkspace, properties)
+	config, err := app.mcpRuntimeConfig(properties)
+	if err != nil {
+		return err
+	}
 	return app.mcpManager.Reload(ctx, config, app.toolRegister)
+}
+
+func (app *Application) mcpRuntimeConfig(properties appconfig.MCPProperties) (mcp.Config, error) {
+	config := (appconfig.Mapper{}).MCPConfig(app.mcpWorkspace, properties)
+	if app.mcpManagedStore == nil {
+		return config, nil
+	}
+	managed, err := app.mcpManagedStore.List()
+	if err != nil {
+		return mcp.Config{}, err
+	}
+	declared := make(map[string]struct{}, len(config.Servers))
+	for _, server := range config.Servers {
+		declared[server.Name] = struct{}{}
+	}
+	for _, server := range managed {
+		if _, exists := declared[server.Name]; exists {
+			return mcp.Config{}, fmt.Errorf("managed MCP name %q conflicts with application configuration", server.Name)
+		}
+		configServer := server.ServerConfig()
+		configServer.Trust = &trust.Policy{Allow: true}
+		configServer.TrustWorkspace = app.mcpWorkspace
+		config.Servers = append(config.Servers, configServer)
+	}
+	return config, nil
 }
 
 func (app *Application) InitPlugins() *pluginruntime.Manager {

@@ -135,6 +135,24 @@ func TestManagerWatcherRefreshesNextPrompt(t *testing.T) {
 	t.Fatalf("watcher did not refresh skill content: %q", manager.Prompt(context.Background()))
 }
 
+func TestManagerWatcherCreatesMissingSkillRootAndSeesNewSkill(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "new-skills")
+	manager := NewManager(root)
+	if err := manager.StartWatcher(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	writeSkill(t, root, "imported", "# Imported\nImported instructions.")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if prompt := manager.Prompt(context.Background()); strings.Contains(prompt, "Imported instructions.") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("watcher did not see a new skill: %q", manager.Prompt(context.Background()))
+}
+
 func TestManagerParsesTriggersAndSkipsTriggerLineDescription(t *testing.T) {
 	root := t.TempDir()
 	writeSkill(t, root, "write-go", "Triggers: go, golang; go test|cobra\n# Go Writer\nPrefer gofmt after Go edits.")
