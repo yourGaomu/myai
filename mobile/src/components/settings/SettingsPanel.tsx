@@ -6,6 +6,7 @@ import * as Updates from "expo-updates";
 
 import { ButtonContent } from "../common/ButtonContent";
 import { ResponsiveFormModal } from "../common/ResponsiveFormModal";
+import { Segmented } from "../common/Segmented";
 import { SettingsHome, type SettingsSection } from "./SettingsHome";
 import { AppearanceSettings } from "./sections/AppearanceSettings";
 import { MCPCatalogSection, type MCPCatalogControls } from "./sections/MCPCatalogSection";
@@ -575,6 +576,8 @@ export function SettingsPanel({
   const [selectedTraceID, setSelectedTraceID] = useState("");
   const [expandedTraceInputs, setExpandedTraceInputs] = useState<Record<string, boolean>>({});
   const [rawPayloadTrace, setRawPayloadTrace] = useState<IntentTracePayload | null>(null);
+  const [autoPlanTab, setAutoPlanTab] = useState<"config" | "traces">("config");
+  const [jevConfigExpanded, setJevConfigExpanded] = useState(false);
 
   // 列表页时没有选中分区；各分区的数据加载副作用只在对应详情页打开时触发
   const activeSection: SettingsSection | null = selectedSection;
@@ -1914,6 +1917,9 @@ export function SettingsPanel({
   const traceBusy = intentTraceListLoading || intentTraceClearing;
   const autoPlanOverviewItems = buildAutoPlanOverviewItems(effectiveIntentConfig, intentStrategy);
   const matchedFilterSession = sessions.find((sess) => sess.id === traceCustomSessionID.trim());
+  const isJevConfigured = Boolean(effectiveIntentConfig.has_api_key && effectiveIntentConfig.strategy === "jev");
+  const showJevForm = jevConfigExpanded || !isJevConfigured || Boolean(intentFormError || intentConfigError);
+  const activeAutoPlanTab: "config" | "traces" = intentStrategy === "jev" ? autoPlanTab : "config";
 
   const autoPlanSection = (
     <View style={styles.sectionStack}>
@@ -1951,20 +1957,27 @@ export function SettingsPanel({
         </View>
       </View>
 
-      {/* 边界说明提示 */}
-      <View style={styles.contextNote}>
-        <Text style={styles.contextNoteText}>
-          Jev 是独立的意图分类模型。聊天中的「Jev 意图判断」卡片会显示调用进度和判断结果。
-        </Text>
-      </View>
+      {intentStrategy === "jev" ? (
+        <Segmented
+          accessibilityLabel="自动规划视图"
+          onChange={setAutoPlanTab}
+          options={[
+            { key: "config", label: "策略与配置" },
+            { key: "traces", label: intentTraces.length > 0 ? `判断记录 (${intentTraces.length})` : "判断记录" },
+          ]}
+          value={activeAutoPlanTab}
+        />
+      ) : null}
 
+      {activeAutoPlanTab === "config" ? (
+      <>
       {/* 三选一策略选择 */}
       <View style={styles.controlBlock}>
         <View style={styles.controlHeader}>
           <View style={styles.flex}>
             <Text style={styles.controlTitle}>自动规划策略（三选一）</Text>
             <Text style={styles.settingMeta}>
-              选择在用户发送消息时如何自动判断是否需要先生成结构化计划
+              选择发送消息时如何判断是否先生成计划；Jev 为独立意图分类模型，聊天卡片会展示判断进度与结果。
             </Text>
           </View>
           {intentConfigSaving ? <ButtonContent color={palette.ink2} loading text="保存中" /> : null}
@@ -2068,15 +2081,16 @@ export function SettingsPanel({
         ) : null}
       </View>
 
-      {/* 仅当选中 Jev 策略时，展开 Jev 远程判断配置表单与判断记录 */}
+      {/* 仅当选中 Jev 策略时，展开 Jev 远程判断配置（已配置完成时默认收为紧凑摘要卡） */}
       {intentStrategy === "jev" ? (
-        <>
           <View style={styles.controlBlock}>
             <View style={styles.controlHeader}>
-              <View style={[styles.flex, { minWidth: 200 }]}>
+              <View style={[styles.flex, { minWidth: 160 }]}>
                 <Text style={styles.controlTitle}>Jev 意图分类配置</Text>
                 <Text style={styles.settingMeta}>
-                  配置远程 Jev 服务地址、密钥、模型与置信度阈值；支持直接使用尚未保存的表单值进行“测试连接”。
+                  {showJevForm
+                    ? "配置服务地址、密钥、模型与置信度阈值；支持用未保存的表单值直接测试连接。"
+                    : "已就绪；点击「修改配置」展开完整参数。"}
                 </Text>
               </View>
           <View
@@ -2098,6 +2112,53 @@ export function SettingsPanel({
             </Text>
           </View>
         </View>
+
+        {!showJevForm ? (
+          <View style={styles.sectionStack}>
+            <View style={styles.jevConfigSummaryBox}>
+              <Text numberOfLines={1} style={styles.jevConfigSummaryLine}>
+                服务地址：{formatReadableBaseURL(effectiveIntentConfig.base_url)}
+              </Text>
+              <Text style={styles.jevConfigSummaryMeta}>
+                模型：{effectiveIntentConfig.model} · 规划 {effectiveIntentConfig.plan_confidence} · 直执 {effectiveIntentConfig.execute_confidence}
+              </Text>
+            </View>
+            <View style={styles.row}>
+              <Pressable
+                disabled={intentBusy}
+                onPress={() => setJevConfigExpanded(true)}
+                style={({ pressed }) =>
+                  buttonFeedback([styles.secondaryButton, intentBusy && styles.disabledButton], pressed)
+                }
+              >
+                <ButtonContent color={palette.ink1} text="修改配置" />
+              </Pressable>
+              <Pressable
+                disabled={!clientToken || intentBusy}
+                onPress={handleTestIntentConfig}
+                style={({ pressed }) =>
+                  buttonFeedback(
+                    [styles.primaryActionButton, styles.intentTestButton, (!clientToken || intentBusy) && styles.disabledButton],
+                    pressed,
+                  )
+                }
+              >
+                <ButtonContent
+                  color={palette.ink1}
+                  loading={intentConfigTesting}
+                  text={intentConfigTesting ? "测试中..." : "测试连接"}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => setAutoPlanTab("traces")}
+                style={({ pressed }) => buttonFeedback(styles.settingAction, pressed)}
+              >
+                <ButtonContent color={palette.ink1} text="查看记录" />
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+        <>
 
         {/* Base URL */}
         <View style={styles.generationField}>
@@ -2214,10 +2275,10 @@ export function SettingsPanel({
         </View>
 
         {/* Confidence Thresholds */}
-        <View style={wideLayout ? [styles.row, styles.generationDefaultsRow] : styles.sectionStack}>
-          <View style={[styles.generationField, wideLayout && styles.flex]}>
+        <View style={styles.thresholdGrid}>
+          <View style={[styles.generationField, styles.thresholdCol]}>
             <View style={styles.generationFieldHeader}>
-              <Text style={styles.generationLabel}>规划阈值 (plan_confidence)</Text>
+              <Text style={styles.generationLabel}>规划阈值</Text>
               <Text style={styles.generationMeta}>默认 0.55</Text>
             </View>
             <TextInput
@@ -2228,18 +2289,16 @@ export function SettingsPanel({
                 setIntentFormError("");
               }}
               placeholder="0.55"
-              placeholderTextColor={palette.ink4}
+              placeholderTextColor={palette.ink3}
               style={styles.input}
               value={intentPlanConfidence}
             />
-            <Text style={styles.generationMeta}>
-              置信度 ≥ 该值时先生成计划 (plan_only)
-            </Text>
+            <Text style={styles.generationMeta}>≥ 该值先出计划</Text>
           </View>
 
-          <View style={[styles.generationField, wideLayout && styles.flex]}>
+          <View style={[styles.generationField, styles.thresholdCol]}>
             <View style={styles.generationFieldHeader}>
-              <Text style={styles.generationLabel}>直执阈值 (execute_confidence)</Text>
+              <Text style={styles.generationLabel}>直执阈值</Text>
               <Text style={styles.generationMeta}>默认 0.85</Text>
             </View>
             <TextInput
@@ -2250,13 +2309,11 @@ export function SettingsPanel({
                 setIntentFormError("");
               }}
               placeholder="0.85"
-              placeholderTextColor={palette.ink4}
+              placeholderTextColor={palette.ink3}
               style={styles.input}
               value={intentExecuteConfidence}
             />
-            <Text style={styles.generationMeta}>
-              置信度达到该阈值时，可按用户要求恢复已有计划。新计划仍需确认后执行。
-            </Text>
+            <Text style={styles.generationMeta}>≥ 该值恢复计划</Text>
           </View>
         </View>
 
@@ -2310,9 +2367,23 @@ export function SettingsPanel({
               buttonFeedback([styles.settingAction, intentBusy && styles.disabledButton], pressed)
             }
           >
-            <ButtonContent color={palette.ink1} text="恢复默认参数" />
+            <ButtonContent color={palette.ink1} text="恢复默认" />
           </Pressable>
+
+          {isJevConfigured ? (
+            <Pressable
+              disabled={intentBusy}
+              onPress={() => setJevConfigExpanded(false)}
+              style={({ pressed }) =>
+                buttonFeedback([styles.settingAction, intentBusy && styles.disabledButton], pressed)
+              }
+            >
+              <ButtonContent color={palette.ink2} text="收起" />
+            </Pressable>
+          ) : null}
         </View>
+        </>
+        )}
 
         {intentTestResult ? (
           <View
@@ -2349,8 +2420,12 @@ export function SettingsPanel({
           </Text>
         ) : null}
       </View>
+      ) : null}
+      </>
+      ) : null}
 
-      {/* 判断记录列表与详情 (Intent Traces) */}
+      {intentStrategy === "jev" && activeAutoPlanTab === "traces" ? (
+      /* 判断记录列表与详情 (Intent Traces) */
       <View style={styles.controlBlock}>
         <View style={styles.sectionStack}>
           <View>
@@ -2812,7 +2887,6 @@ export function SettingsPanel({
           </View>
         ) : null}
       </View>
-        </>
       ) : null}
 
       <JevRawPayloadModal
@@ -4876,6 +4950,34 @@ const createStyles = ({ font, palette, shadow }: AppTheme) =>
   traceExpandInputBtn: {
     alignSelf: "flex-start",
     paddingVertical: 2,
+  },
+  jevConfigSummaryBox: {
+    backgroundColor: palette.well,
+    borderColor: palette.hairline,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  jevConfigSummaryLine: {
+    color: palette.ink1,
+    fontFamily: "monospace",
+    fontSize: font.caption,
+    fontWeight: weight.semibold,
+  },
+  jevConfigSummaryMeta: {
+    color: palette.ink2,
+    fontSize: font.caption,
+    fontVariant: ["tabular-nums"],
+  },
+  thresholdGrid: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  thresholdCol: {
+    flex: 1,
+    minWidth: 0,
   },
   intentTraceTopRow: {
     alignItems: "center",
